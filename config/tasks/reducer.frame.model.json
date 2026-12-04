@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "reducer.frame.model",
+  "backend": "z3",
+  "statement": "A complete replacement updates the target and preserves any distinct observer.",
+  "scope": {
+    "subject": "SMT array model",
+    "modules": "Int",
+    "inventories": "Int, opaque values",
+    "history": "one step"
+  },
+  "assumptions": [
+    "Distinct target and observer; one atomic complete replacement."
+  ],
+  "contracts": [
+    "examples/reducer/claim.smt2"
+  ],
+  "subjects": [
+    "examples/reducer/model.smt2"
+  ],
+  "params": {
+    "model": "examples/reducer/model.smt2",
+    "claim": "examples/reducer/claim.smt2"
+  },
+  "tools": [
+    "bash",
+    "timeout",
+    "jq",
+    "z3"
+  ],
+  "env": [
+    "PATH",
+    "LC_ALL",
+    "LANG"
+  ],
+  "seconds": 60
+}

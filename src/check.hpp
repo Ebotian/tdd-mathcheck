@@ -1,0 +1,879 @@
+// Modular static coherence, registry integrity, and capability checks.
+// Never writes evidence, never judges truth.
+#pragma once
+
+#include <cctype>
+#include <cstdio>
+#include <iterator>
+#include <ranges>
+#include <utility>
+
+struct Problem {
+    string module;
+    string where;
+    string what;
+    string hint;
+};
+
+struct Notice {
+    string module;
+    string where;
+    string what;
+};
+
+struct Probe {
+    int rc = -1;
+    string detail;  // last lines of the probe log, empty on silence
+};
+
+struct Capability {
+    string state;  // missing | probe-failed | probed-ok | present-unprobed | invalid
+    string detail;
+};
+
+struct CheckContext {
+    std::map<string, Json> profiles;
+    std::map<string, Json> tasks;
+    std::map<string, string> task_errors;
+    string catalog_file = "config/matrix.json";
+    string retired_file = "config/retired.jsonl";
+    bool has_declared_matrix = false;
+    bool registry_disagreed = false;
+    Json catalog = Json::object();
+    bool catalog_valid = false;
+    std::map<string, string> live_titles;
+    std::set<string> live_ids;
+    std::set<string> retired_ids;
+    std::set<string> referenced_tasks;
+    std::map<string, Capability> task_capabilities;
+    std::map<string, std::pair<size_t, size_t>> profile_runnable;
+    std::map<string, std::vector<std::pair<string, Capability>>> profile_blocked;
+    size_t tombstones = 0;
+    size_t required_count = 0;
+    bool capability_incomplete = false;
+    bool has_unreferenced = false;
+    bool has_git_head = false;
+};
+
+struct CheckReport {
+    std::vector<Problem> problems;
+    std::vector<Notice> notices;
+    CheckContext ctx;
+};
+
+inline string trim_newlines(string s) {
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+    return s;
+}
+
+inline int run_capture(const string& command, string& out) {
+    FILE* pipe = popen((command + " 2>/dev/null").c_str(), "r");
+    if (!pipe) return -1;
+    char buf[4096];
+    out.clear();
+    while (std::fgets(buf, sizeof buf, pipe)) out += buf;
+    const int status = pclose(pipe);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+inline string shell_safe_path(const string& name) {
+    if (name.empty() ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-") != string::npos)
+        throw runtime_error("invalid path in policy: " + name);
+    return name;
+}
+
+inline bool git_show_head(const string& repo_prefix, const string& path, string& out) {
+    if (executable("git").empty()) return false;
+    const string full = repo_prefix + shell_safe_path(path);
+    return run_capture("git show \"HEAD:" + full + "\"", out) == 0;
+}
+
+inline string join_set(const std::set<string>& values) {
+    string out;
+    for (const auto& v : values) out += (out.empty() ? "" : " ") + v;
+    return out;
+}
+
+inline bool is_hex64(const string& s) {
+    if (s.size() != 64) return false;
+    for (unsigned char c : s)
+        if (!std::isxdigit(c)) return false;
+    return true;
+}
+
+inline Probe run_probe(const fs::path& script, unsigned seconds) {
+    Probe result;
+    string pattern = (fs::temp_directory_path() / "mathcheck-probe-XXXXXX").string();
+    std::vector<char> buffer(pattern.begin(), pattern.end());
+    buffer.push_back('\0');
+    if (!mkdtemp(buffer.data())) return result;
+    const string dir(buffer.data());
+    try {
+        result.rc = execute(dir, fs::absolute(script), seconds);
+        const fs::path log = fs::path(dir) / "run.log";
+        if (fs::exists(log)) {
+            std::istringstream lines(read_file(log));
+            std::vector<string> tail;
+            for (string line; std::getline(lines, line);)
+                if (!line.empty()) tail.push_back(line);
+            const size_t first = tail.size() > 3 ? tail.size() - 3 : 0;
+            for (size_t i = first; i < tail.size(); ++i)
+                result.detail += (result.detail.empty() ? "" : "\n      ") + tail[i].substr(0, 160);
+        }
+    } catch (const std::exception&) {
+        result.rc = -1;
+    }
+    fs::remove_all(dir);
+    return result;
+}
+
+inline std::map<string, Json> collect_policies() {
+    std::map<string, Json> profiles;
+    if (!fs::is_directory("config/profiles")) return profiles;
+    std::vector<fs::path> paths;
+    for (const auto& entry : fs::directory_iterator("config/profiles"))
+        if (entry.path().extension() == ".json") paths.push_back(entry.path());
+    std::sort(paths.begin(), paths.end());
+    for (const auto& p : paths) {
+        const string name = p.stem().string();
+        try {
+            profiles[name] = Json::parse(read_file(p));
+        } catch (const std::exception& e) {
+            throw runtime_error("config/profiles/" + name + ".json: " + e.what());
+        }
+    }
+    return profiles;
+}
+
+inline size_t count_lines(const fs::path& file) {
+    if (file.empty() || !fs::exists(file)) return 0;
+    std::istringstream lines(read_file(file));
+    size_t n = 0;
+    for (string line; std::getline(lines, line);)
+        if (line.find_first_not_of(" \t\r") != string::npos) ++n;
+    return n;
+}
+
+inline void prepare_context(CheckContext& ctx) {
+    ctx.profiles = collect_policies();
+    std::set<std::pair<string, string>> declared;
+    for (const auto& [name, p] : ctx.profiles) {
+        (void)name;
+        if (!p.contains("matrix") || !p.at("matrix").is_object()) continue;
+        const auto& m = p.at("matrix");
+        const string file = m.value("file", string{});
+        const string retired = m.value("retired", string{});
+        declared.insert({file, retired});
+        if (!ctx.has_declared_matrix) {
+            ctx.catalog_file = file;
+            ctx.retired_file = retired;
+            if (m.contains("required") && m.at("required").is_array())
+                ctx.required_count = m.at("required").size();
+            ctx.has_declared_matrix = true;
+        }
+        if (p.contains("requires") && p.at("requires").is_object()) {
+            for (const auto& [k, v] : p.at("requires").items()) {
+                (void)v;
+                ctx.referenced_tasks.insert(k);
+            }
+        }
+    }
+    if (declared.size() > 1) ctx.registry_disagreed = true;
+
+    if (!ctx.catalog_file.empty() && fs::exists(ctx.catalog_file)) {
+        try {
+            ctx.catalog = Json::parse(read_file(ctx.catalog_file));
+            if (ctx.catalog.value("schema", 0) == 1 && ctx.catalog.contains("requirements") &&
+                ctx.catalog.at("requirements").is_array() && ctx.catalog.contains("columns") &&
+                ctx.catalog.at("columns").is_object()) {
+                ctx.catalog_valid = true;
+                for (const auto& row : ctx.catalog.at("requirements")) {
+                    if (!row.is_object()) continue;
+                    const string id = row.value("id", string{});
+                    const string title = row.value("title", string{});
+                    if (!id.empty()) {
+                        ctx.live_ids.insert(id);
+                        ctx.live_titles[id] = title;
+                    }
+                }
+                for (const auto& [col, decl] : ctx.catalog.at("columns").items()) {
+                    (void)decl;
+                    ctx.referenced_tasks.insert(col);
+                }
+            }
+        } catch (const std::exception&) {
+            ctx.catalog_valid = false;
+        }
+    }
+
+    if (!ctx.retired_file.empty() && fs::exists(ctx.retired_file)) {
+        ctx.tombstones = count_lines(ctx.retired_file);
+        std::istringstream lines(read_file(ctx.retired_file));
+        for (string line; std::getline(lines, line);) {
+            if (line.find_first_not_of(" \t\r") == string::npos) continue;
+            try {
+                const Json entry = Json::parse(line);
+                if (entry.is_object() && entry.contains("id") && entry.at("id").is_string())
+                    ctx.retired_ids.insert(entry.at("id").get<string>());
+            } catch (const std::exception&) {
+            }
+        }
+    }
+
+    if (fs::is_directory("config/tasks")) {
+        std::vector<fs::path> task_paths;
+        for (const auto& entry : fs::directory_iterator("config/tasks"))
+            if (entry.path().extension() == ".json") task_paths.push_back(entry.path());
+        std::sort(task_paths.begin(), task_paths.end());
+        for (const auto& path : task_paths) {
+            const string key = path.stem().string();
+            try {
+                ctx.tasks[key] = task(key);
+            } catch (const std::exception& e) {
+                ctx.task_errors[key] = e.what();
+            }
+        }
+    }
+}
+
+inline void check_version(CheckReport& rep) {
+    if (!fs::exists("mathcheck.json")) return;
+    try {
+        const Json declared = Json::parse(read_file("mathcheck.json"));
+        if (declared.value("schema", 0) != 1) {
+            rep.problems.push_back({"version", "mathcheck.json", "schema must be 1", ""});
+            return;
+        }
+        const string want = declared.value("version", string{});
+        if (!want.empty() && want != MATHCHECK_VERSION) {
+            rep.problems.push_back({"version", "mathcheck.json",
+                                    "template was generated for mathcheck " + want + ", this is " + MATHCHECK_VERSION,
+                                    "upgrade or install matching mathcheck version"});
+        }
+    } catch (const std::exception& e) {
+        rep.problems.push_back({"version", "mathcheck.json", e.what(), ""});
+    }
+}
+
+inline void compute_head_drift(CheckReport& rep, const string& repo_prefix, const Json& prev_cat,
+                               const std::set<string>& prev_retired_ids) {
+    const auto& ctx = rep.ctx;
+    std::map<string, string> prev_titles;
+    for (const auto& row : prev_cat.at("requirements"))
+        if (row.is_object() && row.contains("id") && row.contains("title"))
+            prev_titles[row.at("id").get<string>()] = row.at("title").get<string>();
+
+    for (const auto& [id, title] : ctx.live_titles) {
+        if (!prev_titles.contains(id))
+            rep.notices.push_back({"registry", ctx.catalog_file, "drift vs HEAD: added requirement " + id});
+        else if (prev_titles.at(id) != title)
+            rep.notices.push_back({"registry", ctx.catalog_file, "drift vs HEAD: retitled requirement " + id});
+    }
+    for (const auto& id : ctx.retired_ids) {
+        if (!prev_retired_ids.contains(id))
+            rep.notices.push_back({"registry", ctx.retired_file, "drift vs HEAD: retired requirement " + id});
+    }
+
+    if (prev_cat.contains("columns") && prev_cat.at("columns").is_object() && ctx.catalog_valid) {
+        const auto& prev_cols = prev_cat.at("columns");
+        const auto& cur_cols = ctx.catalog.at("columns");
+        for (const auto& [col, decl] : cur_cols.items()) {
+            if (!prev_cols.contains(col))
+                rep.notices.push_back({"registry", ctx.catalog_file, "drift vs HEAD: added column " + col});
+            else if (prev_cols.at(col) != decl)
+                rep.notices.push_back({"registry", ctx.catalog_file, "drift vs HEAD: modified column " + col});
+            if (decl.contains("inventory") && decl.at("inventory").is_string()) {
+                const string inv_path = decl.at("inventory").get<string>();
+                string prev_inv_bytes;
+                if (!fs::exists(inv_path)) continue;
+                if (!git_show_head(repo_prefix, inv_path, prev_inv_bytes)) {
+                    rep.notices.push_back({"registry", inv_path, "drift vs HEAD: new inventory"});
+                } else {
+                    try {
+                        const Json prev_inv = Json::parse(prev_inv_bytes);
+                        const Json cur_inv = Json::parse(read_file(inv_path));
+                        if (prev_inv != cur_inv) {
+                            std::map<string, Json> prev_cases, cur_cases;
+                            for (const auto& c : prev_inv.value("cases", Json::array()))
+                                prev_cases[c.value("id", string{})] = c.value("requirements", Json::array());
+                            for (const auto& c : cur_inv.value("cases", Json::array()))
+                                cur_cases[c.value("id", string{})] = c.value("requirements", Json::array());
+                            for (const auto& [cid, reqs] : cur_cases) {
+                                if (!prev_cases.contains(cid))
+                                    rep.notices.push_back({"registry", inv_path, "drift vs HEAD: added case " + cid});
+                                else if (prev_cases.at(cid) != reqs)
+                                    rep.notices.push_back({"registry", inv_path, "drift vs HEAD: rebound case " + cid});
+                            }
+                            for (const auto& [cid, reqs] : prev_cases) {
+                                (void)reqs;
+                                if (!cur_cases.contains(cid))
+                                    rep.notices.push_back({"registry", inv_path, "drift vs HEAD: removed case " + cid});
+                            }
+                        }
+                    } catch (const std::exception&) {
+                    }
+                }
+            }
+        }
+        for (const auto& [col, decl] : prev_cols.items()) {
+            (void)decl;
+            if (!cur_cols.contains(col))
+                rep.notices.push_back({"registry", ctx.catalog_file, "drift vs HEAD: removed column " + col});
+        }
+    }
+
+    for (const auto& [name, p] : ctx.profiles) {
+        const string path = "config/profiles/" + name + ".json";
+        string prev_prof_bytes;
+        if (!git_show_head(repo_prefix, path, prev_prof_bytes)) {
+            rep.notices.push_back({"registry", path, "drift vs HEAD: new profile"});
+            continue;
+        }
+        try {
+            const Json prev_p = Json::parse(prev_prof_bytes);
+            if (prev_p == p) continue;
+            if (prev_p.contains("matrix") && p.contains("matrix") &&
+                prev_p.at("matrix").value("required", Json::array()) != p.at("matrix").value("required", Json::array())) {
+                rep.notices.push_back({"registry", path, "drift vs HEAD: matrix.required changed"});
+            }
+            const Json prev_reqs = prev_p.value("requires", Json::object());
+            const Json cur_reqs = p.value("requires", Json::object());
+            for (const auto& [k, v] : cur_reqs.items()) {
+                if (!prev_reqs.contains(k))
+                    rep.notices.push_back({"registry", path, "drift vs HEAD: added required task " + k});
+                else if (prev_reqs.at(k) != v)
+                    rep.notices.push_back({"registry", path, "drift vs HEAD: updated approval for " + k});
+            }
+            for (const auto& [k, v] : prev_reqs.items()) {
+                (void)v;
+                if (!cur_reqs.contains(k))
+                    rep.notices.push_back({"registry", path, "drift vs HEAD: removed task " + k});
+            }
+        } catch (const std::exception&) {
+        }
+    }
+}
+
+inline void check_registry(CheckReport& rep) {
+    auto& ctx = rep.ctx;
+    if (ctx.registry_disagreed) {
+        rep.problems.push_back({"registry", "config/profiles", "profiles disagree on the requirement registry",
+                                "align matrix.file and matrix.retired across all profiles"});
+        return;
+    }
+    if (!ctx.has_declared_matrix && !fs::exists(ctx.catalog_file)) return;
+
+    if (ctx.catalog_file.empty() || !fs::exists(ctx.catalog_file)) {
+        rep.problems.push_back({"registry", "config/profiles", "missing requirement catalog: " + ctx.catalog_file, ""});
+        return;
+    }
+
+    std::set<string> live;
+    try {
+        const Json catalog = Json::parse(read_file(ctx.catalog_file));
+        if (catalog.value("schema", 0) != 1 || !catalog.contains("requirements") ||
+            !catalog.at("requirements").is_array() || !catalog.contains("columns") ||
+            !catalog.at("columns").is_object()) {
+            rep.problems.push_back({"registry", ctx.catalog_file, "invalid requirement catalog shape", ""});
+            return;
+        }
+        for (const auto& row : catalog.at("requirements")) {
+            try {
+                const string id = row.at("id").get<string>();
+                identifier(id);
+                if (!live.insert(id).second)
+                    rep.problems.push_back({"registry", ctx.catalog_file, "duplicate row " + id, ""});
+                if (row.at("title").get<string>().empty())
+                    rep.problems.push_back({"registry", ctx.catalog_file, "empty title for row " + id, ""});
+            } catch (const std::exception& e) {
+                rep.problems.push_back({"registry", ctx.catalog_file, e.what(), ""});
+            }
+        }
+    } catch (const std::exception& e) {
+        rep.problems.push_back({"registry", ctx.catalog_file, e.what(), ""});
+        return;
+    }
+
+    std::set<string> gone;
+    string cur_retired;
+    if (!ctx.retired_file.empty() && fs::exists(ctx.retired_file)) {
+        try {
+            relative_file(ctx.retired_file);
+            cur_retired = read_file(ctx.retired_file);
+            std::istringstream lines(cur_retired);
+            size_t lineno = 0;
+            for (string line; std::getline(lines, line);) {
+                ++lineno;
+                if (line.find_first_not_of(" \t\r") == string::npos) continue;
+                try {
+                    const Json entry = Json::parse(line);
+                    const string id = entry.at("id").get<string>();
+                    identifier(id);
+                    const string title = entry.at("title").get<string>();
+                    const string after = entry.at("retired_after").get<string>();
+                    if (title.empty() || !is_hex64(after)) {
+                        rep.problems.push_back({"registry", ctx.retired_file,
+                                                "invalid tombstone at line " + std::to_string(lineno), ""});
+                    }
+                    if (!gone.insert(id).second) {
+                        rep.problems.push_back({"registry", ctx.retired_file, "duplicate tombstone " + id, ""});
+                    }
+                } catch (const std::exception& e) {
+                    rep.problems.push_back({"registry", ctx.retired_file,
+                                            "invalid tombstone at line " + std::to_string(lineno) + ": " + e.what(), ""});
+                }
+            }
+        } catch (const std::exception& e) {
+            rep.problems.push_back({"registry", ctx.retired_file, e.what(), ""});
+        }
+    }
+
+    std::set<string> both;
+    std::set_intersection(live.begin(), live.end(), gone.begin(), gone.end(), std::inserter(both, both.end()));
+    if (!both.empty()) {
+        rep.problems.push_back({"registry", ctx.catalog_file, "both live and retired: " + join_set(both),
+                                "remove retired ID from live catalog or create a new ID"});
+    }
+
+    string repo_prefix;
+    if (!executable("git").empty() && run_capture("git rev-parse --show-prefix", repo_prefix) == 0) {
+        repo_prefix = trim_newlines(repo_prefix);
+        string prev_catalog;
+        if (git_show_head(repo_prefix, ctx.catalog_file, prev_catalog) && !prev_catalog.empty()) {
+            ctx.has_git_head = true;
+            string prev_retired;
+            if (!ctx.retired_file.empty()) git_show_head(repo_prefix, ctx.retired_file, prev_retired);
+
+            if (cur_retired.size() < prev_retired.size() ||
+                cur_retired.compare(0, prev_retired.size(), prev_retired) != 0) {
+                rep.problems.push_back({"registry", ctx.retired_file,
+                                        "approved tombstones were edited, reordered or removed",
+                                        "restore existing lines of " + ctx.retired_file + " from HEAD"});
+            }
+
+            try {
+                const Json prev_cat = Json::parse(prev_catalog);
+                std::set<string> prev_live, prev_gone;
+                for (const auto& item : prev_cat.at("requirements")) prev_live.insert(item.at("id").get<string>());
+                std::istringstream plines(prev_retired);
+                for (string line; std::getline(plines, line);) {
+                    if (line.find_first_not_of(" \t\r") == string::npos) continue;
+                    prev_gone.insert(Json::parse(line).at("id").get<string>());
+                }
+
+                std::set<string> before = prev_live;
+                before.insert(prev_gone.begin(), prev_gone.end());
+                std::set<string> now = live;
+                now.insert(gone.begin(), gone.end());
+                std::set<string> lost;
+                std::set_difference(before.begin(), before.end(), now.begin(), now.end(),
+                                    std::inserter(lost, lost.end()));
+                if (!lost.empty()) {
+                    rep.problems.push_back({"registry", ctx.catalog_file,
+                                            "requirement id vanished without retirement: " + join_set(lost),
+                                            "restore from HEAD and use: mathcheck retire <id>"});
+                }
+                compute_head_drift(rep, repo_prefix, prev_cat, prev_gone);
+            } catch (const std::exception& e) {
+                rep.problems.push_back({"registry", ctx.catalog_file, string("HEAD comparison failed: ") + e.what(), ""});
+            }
+        }
+    }
+}
+
+inline void validate_inventory_static(CheckReport& rep, const string& where, const Json& job, const string& inv_path) {
+    const auto& ctx = rep.ctx;
+    try {
+        relative_file(inv_path);
+        const Json inv = load_doc(inv_path);
+        const string expected_scope = job.at("params").at("scope").get<string>();
+        if (inv.at("scope").get<string>() != expected_scope) {
+            rep.problems.push_back({"tasks", where,
+                                    "inventory scope mismatch: expected " + expected_scope + ", got " +
+                                        inv.at("scope").get<string>(),
+                                    ""});
+        }
+        if (!inv.at("cases").is_array()) {
+            rep.problems.push_back({"tasks", inv_path, "cases must be an array", ""});
+            return;
+        }
+        std::set<string> seen_cases;
+        for (const auto& item : inv.at("cases")) {
+            const string cid = item.at("id").get<string>();
+            if (cid.empty())
+                rep.problems.push_back({"tasks", inv_path, "empty case id", ""});
+            else if (!seen_cases.insert(cid).second)
+                rep.problems.push_back({"tasks", inv_path, "duplicate case id: " + cid, ""});
+            auto reqs = distinct_names(item.at("requirements"));
+            if (reqs.empty()) {
+                rep.problems.push_back({"tasks", inv_path, "case has empty requirements: " + cid, ""});
+            }
+            if (ctx.catalog_valid) {
+                for (const auto& req_id : reqs) {
+                    if (ctx.retired_ids.contains(req_id)) {
+                        rep.problems.push_back({"tasks", inv_path,
+                                                "case " + cid + " binds retired requirement " + req_id,
+                                                "remove binding or replace with an active requirement"});
+                    } else if (!ctx.live_ids.contains(req_id)) {
+                        rep.problems.push_back({"tasks", inv_path,
+                                                "case " + cid + " binds unknown requirement " + req_id,
+                                                "add requirement with: mathcheck require add " + req_id + " <title>"});
+                    }
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        rep.problems.push_back({"tasks", inv_path, string("invalid inventory: ") + e.what(), ""});
+    }
+}
+
+inline void check_tasks(CheckReport& rep) {
+    auto& ctx = rep.ctx;
+    for (const auto& [key, err] : ctx.task_errors) {
+        rep.problems.push_back({"tasks", "config/tasks/" + key + ".json", err, ""});
+    }
+    for (const auto& [key, job] : ctx.tasks) {
+        const string where = "config/tasks/" + key + ".json";
+        if (!ctx.referenced_tasks.contains(key)) {
+            ctx.has_unreferenced = true;
+            rep.notices.push_back({"tasks", where, "unreferenced task (not in matrix or any profile)"});
+        }
+        try {
+            const fs::path adp = adapter(job);
+            if (!fs::exists(adp))
+                rep.problems.push_back({"tasks", where, "no adapter " + adp.string(), ""});
+            for (const auto& item : declared_inputs(job)) {
+                const string file = item.get<string>();
+                relative_file(file);
+                if (!fs::exists(file))
+                    rep.problems.push_back({"tasks", where, "missing input " + file, ""});
+            }
+            const auto& params = job.at("params");
+            for (const char* name_of : {"entry", "dir", "inventory", "model"}) {
+                if (!params.contains(name_of)) continue;
+                const string value = params.at(name_of).get<string>();
+                if (!fs::exists(value))
+                    rep.problems.push_back({"tasks", where, string("params.") + name_of + " does not exist: " + value, ""});
+            }
+            if (params.contains("claim")) {
+                const string claim = params.at("claim").get<string>();
+                const fs::path as_path(claim);
+                const bool path_like = claim.find('/') != string::npos || as_path.has_extension();
+                fs::path resolved = as_path;
+                if (!path_like && params.contains("dir"))
+                    resolved = fs::path(params.at("dir").get<string>()) / (claim + ".v");
+                if (!fs::exists(resolved))
+                    rep.problems.push_back({"tasks", where, "params.claim does not exist: " + resolved.string(), ""});
+            }
+            if (params.contains("units") && params.contains("dir")) {
+                for (const auto& unit : params.at("units")) {
+                    const fs::path file = fs::path(params.at("dir").get<string>()) / (unit.get<string>() + ".v");
+                    if (!fs::exists(file))
+                        rep.problems.push_back({"tasks", where, "missing unit " + file.string(), ""});
+                }
+            }
+            if (job.at("backend") == "cases") {
+                if (!params.contains("inventory") || !params.contains("scope")) {
+                    rep.problems.push_back({"tasks", where, "cases task must declare params.inventory and params.scope", ""});
+                } else {
+                    const string inv_path = params.at("inventory").get<string>();
+                    const auto& contracts = job.at("contracts");
+                    if (std::find(contracts.begin(), contracts.end(), inv_path) == contracts.end()) {
+                        rep.problems.push_back({"tasks", where, "inventory must be an approved contract",
+                                                "add " + inv_path + " to contracts in " + where});
+                    }
+                    if (fs::exists(inv_path)) validate_inventory_static(rep, where, job, inv_path);
+                }
+            }
+        } catch (const std::exception& e) {
+            rep.problems.push_back({"tasks", where, e.what(), ""});
+        }
+    }
+}
+
+inline void check_policies(CheckReport& rep) {
+    const auto& ctx = rep.ctx;
+
+    if (ctx.catalog_valid) {
+        for (const auto& [col, decl] : ctx.catalog.at("columns").items()) {
+            const string where = ctx.catalog_file + " → " + col;
+            if (!ctx.tasks.contains(col)) {
+                if (!ctx.task_errors.contains(col))
+                    rep.problems.push_back({"policies", ctx.catalog_file, "matrix column has no task: " + col, ""});
+                continue;
+            }
+            const Json& job = ctx.tasks.at(col);
+            if (job.at("backend") == "cases") {
+                if (!decl.contains("inventory") || decl.contains("requirements")) {
+                    rep.problems.push_back({"policies", where, "cases column must bind via inventory only", ""});
+                    continue;
+                }
+                const string inventory = decl.at("inventory").get<string>();
+                const auto& contracts = job.at("contracts");
+                if (std::find(contracts.begin(), contracts.end(), inventory) == contracts.end())
+                    rep.problems.push_back({"policies", where, col + ": inventory must be an approved contract", ""});
+                if (!job.at("params").contains("inventory") || job.at("params").at("inventory") != inventory)
+                    rep.problems.push_back({"policies", where, col + ": params.inventory must name the same file", ""});
+            } else {
+                if (decl.contains("inventory") || !decl.contains("requirements")) {
+                    rep.problems.push_back({"policies", where, col + ": invalid or absent bindings", ""});
+                    continue;
+                }
+                try {
+                    auto bindings = distinct_names(decl.at("requirements"));
+                    if (bindings.empty())
+                        rep.problems.push_back({"policies", where, col + ": empty bindings", ""});
+                    for (const auto& req_id : bindings) {
+                        if (ctx.retired_ids.contains(req_id))
+                            rep.problems.push_back({"policies", where, col + " binds retired requirement " + req_id, ""});
+                        else if (!ctx.live_ids.contains(req_id))
+                            rep.problems.push_back({"policies", where, col + " binds unknown requirement " + req_id, ""});
+                    }
+                } catch (const std::exception& e) {
+                    rep.problems.push_back({"policies", where, e.what(), ""});
+                }
+            }
+        }
+    }
+
+    for (const auto& [name, p] : ctx.profiles) {
+        const string where = "config/profiles/" + name + ".json";
+        if (p.value("schema", 0) != 1)
+            rep.problems.push_back({"policies", where, "schema must be 1", ""});
+        if (!p.contains("requires") || !p.at("requires").is_object()) {
+            rep.problems.push_back({"policies", where, "requires must be an object", ""});
+            continue;
+        }
+        if (p.at("requires").empty())
+            rep.problems.push_back({"policies", where, "requires is empty", ""});
+
+        for (const auto& [key, req] : p.at("requires").items()) {
+            const string at = where + " → " + key;
+            if (!fs::exists(fs::path("config/tasks") / (key + ".json"))) {
+                rep.problems.push_back({"policies", at, "no task file", ""});
+                continue;
+            }
+            if (!ctx.tasks.contains(key)) continue;  // invalid task already reported by tasks module
+            const Json& job = ctx.tasks.at(key);
+            try {
+                validate_requirement(req);
+            } catch (const std::exception& e) {
+                rep.problems.push_back({"policies", at, e.what(), ""});
+            }
+            try {
+                const string pin = contract_pin(job);
+                const string approved = req.value("pin", string{});
+                if (approved != pin) {
+                    rep.problems.push_back({"policies", at, "pin changed (run mathcheck approve " + name + ")",
+                                            "mathcheck approve " + name + " " + key});
+                }
+            } catch (const std::exception& e) {
+                rep.problems.push_back({"policies", at, string("cannot pin: ") + e.what(), ""});
+            }
+            if (p.contains("matrix") && ctx.catalog_valid && !ctx.catalog.at("columns").contains(key)) {
+                rep.problems.push_back({"policies", at, "unmapped task: " + key,
+                                        "add " + key + " to columns in " + ctx.catalog_file});
+            }
+        }
+
+        if (!p.contains("matrix")) continue;
+        try {
+            const auto& m = p.at("matrix");
+            if (bundle_pin(m) != m.value("sha256", string{})) {
+                rep.problems.push_back({"policies", where,
+                                        "unapproved requirement catalog (run: mathcheck approve " + name + ")",
+                                        "mathcheck approve " + name});
+            }
+            if (ctx.catalog_valid && m.contains("required") && m.at("required").is_array()) {
+                for (const auto& item : m.at("required")) {
+                    const string id = item.get<string>();
+                    if (!ctx.live_ids.contains(id))
+                        rep.problems.push_back({"policies", where, "required row is not in the catalog: " + id, ""});
+                }
+            }
+        } catch (const std::exception& e) {
+            rep.problems.push_back({"policies", where, e.what(), ""});
+        }
+    }
+}
+
+inline Capability capability_of(const Json& job) {
+    for (const auto& tool : job.at("tools"))
+        if (executable(tool.get<string>()).empty())
+            return {"missing", "missing tool " + tool.get<string>()};
+    const fs::path file = fs::path("config/adapters") / (job.at("backend").get<string>() + ".probe");
+    if (!fs::exists(file)) return {"present-unprobed", "no " + file.string()};
+    Probe result = run_probe(file, 30);
+    return {result.rc == 0 ? "probed-ok" : "probe-failed", result.detail};
+}
+
+inline void check_capability(CheckReport& rep) {
+    auto& ctx = rep.ctx;
+    for (const auto& [name, p] : ctx.profiles) {
+        if (!p.contains("requires") || !p.at("requires").is_object()) continue;
+        size_t total = p.at("requires").size(), runnable = 0;
+        std::vector<std::pair<string, Capability>> blocked;
+        for (const auto& [key, req] : p.at("requires").items()) {
+            (void)req;
+            if (!ctx.task_capabilities.contains(key)) {
+                if (ctx.tasks.contains(key))
+                    ctx.task_capabilities[key] = capability_of(ctx.tasks.at(key));
+                else if (ctx.task_errors.contains(key))
+                    ctx.task_capabilities[key] = {"invalid", ctx.task_errors.at(key)};
+                else
+                    ctx.task_capabilities[key] = {"invalid", "no task file"};
+            }
+            const Capability& state = ctx.task_capabilities.at(key);
+            if (state.state == "probed-ok") ++runnable;
+            else blocked.emplace_back(key, state);
+        }
+        ctx.profile_runnable[name] = {runnable, total};
+        if (runnable != total) ctx.capability_incomplete = true;
+        ctx.profile_blocked[name] = std::move(blocked);
+    }
+}
+
+inline CheckReport run_checks(const string& module_filter) {
+    CheckReport rep;
+    prepare_context(rep.ctx);
+    const bool all = module_filter.empty();
+    if (all || module_filter == "version") check_version(rep);
+    if (all || module_filter == "registry") check_registry(rep);
+    if (all || module_filter == "tasks") check_tasks(rep);
+    if (all || module_filter == "policies") check_policies(rep);
+    if (all || module_filter == "capability") check_capability(rep);
+    return rep;
+}
+
+inline bool is_check_module(const string& name) {
+    return name == "version" || name == "registry" || name == "tasks" ||
+           name == "policies" || name == "capability";
+}
+
+inline int check_cli(const string& module_filter, bool strict, bool json_out) {
+    if (!module_filter.empty() && !is_check_module(module_filter))
+        throw runtime_error("unknown check module: " + module_filter +
+                            " (expected: version, registry, tasks, policies, capability)");
+
+    const CheckReport rep = run_checks(module_filter);
+    const auto& ctx = rep.ctx;
+    const bool all = module_filter.empty();
+
+    auto module_ok = [&](const string& mod) -> bool {
+        for (const auto& p : rep.problems)
+            if (p.module == mod) return false;
+        if (strict && mod == "capability" && ctx.capability_incomplete) return false;
+        if (strict && mod == "tasks" && ctx.has_unreferenced) return false;
+        return true;
+    };
+
+    const bool ok = rep.problems.empty() &&
+                    (!strict || ((!ctx.capability_incomplete || (!all && module_filter != "capability")) &&
+                                 (!ctx.has_unreferenced || (!all && module_filter != "tasks"))));
+
+    if (json_out) {
+        Json probs = Json::array();
+        for (const auto& p : rep.problems) {
+            Json item = {{"module", p.module}, {"where", p.where}, {"what", p.what}};
+            if (!p.hint.empty()) item["hint"] = p.hint;
+            probs.push_back(std::move(item));
+        }
+        Json drift = Json::array(), unref = Json::array();
+        for (const auto& n : rep.notices) {
+            Json item = {{"module", n.module}, {"where", n.where}, {"what", n.what}};
+            if (n.module == "registry") drift.push_back(std::move(item));
+            else unref.push_back(std::move(item));
+        }
+        Json caps = Json::object();
+        for (const auto& [name, counts] : ctx.profile_runnable) {
+            Json blocked = Json::array();
+            for (const auto& [task_id, st] : ctx.profile_blocked.at(name))
+                blocked.push_back({{"task", task_id}, {"state", st.state}, {"detail", st.detail}});
+            caps[name] = {{"runnable", counts.first}, {"total", counts.second}, {"blocked", blocked}};
+        }
+        Json mods = Json::object();
+        for (const auto* mod : {"version", "registry", "tasks", "policies", "capability"})
+            if (all || module_filter == mod) mods[mod] = module_ok(mod) ? "ok" : "failed";
+        Json out = {{"tool", "mathcheck"},
+                    {"version", MATHCHECK_VERSION},
+                    {"self", sha256(read_file("/proc/self/exe"))},
+                    {"strict", strict},
+                    {"ok", ok},
+                    {"modules", mods},
+                    {"project", {{"catalog", ctx.catalog_file},
+                                 {"rows", ctx.live_ids.size()},
+                                 {"required", ctx.required_count},
+                                 {"tombstones", ctx.tombstones},
+                                 {"tasks", ctx.tasks.size() + ctx.task_errors.size()},
+                                 {"git_head", ctx.has_git_head}}},
+                    {"problems", probs},
+                    {"drift", drift},
+                    {"unreferenced", unref},
+                    {"capability", caps}};
+        std::cout << out.dump(2) << '\n';
+        return ok ? 0 : 1;
+    }
+
+    std::cout << "mathcheck " MATHCHECK_VERSION << "  self " << sha256(read_file("/proc/self/exe")) << "\n\nproject\n";
+    std::cout << "  catalog      " << ctx.catalog_file << "   " << ctx.live_ids.size() << " rows, "
+              << ctx.required_count << " required\n";
+    std::cout << "  tombstones   " << ctx.tombstones << "\n";
+    std::cout << "  policies     ";
+    for (const auto& [name, p] : ctx.profiles) {
+        (void)p;
+        std::cout << name << " ";
+    }
+    std::cout << "\n  tasks        " << (ctx.tasks.size() + ctx.task_errors.size()) << "\n\n";
+
+    std::cout << "modules\n";
+    for (const auto* mod : {"version", "registry", "tasks", "policies", "capability"}) {
+        if (!all && module_filter != mod) continue;
+        std::cout << "  " << std::left << std::setw(12) << mod << (module_ok(mod) ? "ok" : "FAILED") << "\n";
+    }
+    std::cout << std::right << "\n";
+
+    std::cout << "coherence    " << (rep.problems.empty() ? "ok" : "FAILED") << "\n";
+    for (const auto& p : rep.problems) {
+        std::cout << "  [" << p.module << "] " << p.where << ": " << p.what << "\n";
+        if (!p.hint.empty()) std::cout << "    hint: " << p.hint << "\n";
+    }
+    if (!rep.problems.empty()) std::cout << "\n";
+
+    std::vector<Notice> drift_list, unref_list;
+    for (const auto& n : rep.notices) {
+        if (n.module == "registry") drift_list.push_back(n);
+        else unref_list.push_back(n);
+    }
+    if (!drift_list.empty()) {
+        std::cout << "drift vs HEAD\n";
+        for (const auto& n : drift_list) std::cout << "  " << n.where << ": " << n.what << "\n";
+        std::cout << "\n";
+    }
+    if (!unref_list.empty()) {
+        std::cout << "unreferenced\n";
+        for (const auto& n : unref_list) std::cout << "  " << n.where << ": " << n.what << "\n";
+        std::cout << "\n";
+    }
+
+    if (all || module_filter == "capability") {
+        std::cout << "capability\n";
+        if (ctx.profiles.empty()) std::cout << "  no profiles declared\n";
+        for (const auto& [name, p] : ctx.profiles) {
+            if (!p.contains("requires") || !p.at("requires").is_object()) continue;
+            const auto& [runnable, total] = ctx.profile_runnable.at(name);
+            std::cout << "  " << name << "  " << runnable << "/" << total << " runnable";
+            if (p.contains("matrix") && p.at("matrix").contains("required"))
+                std::cout << "   " << p.at("matrix").at("required").size() << " required";
+            std::cout << "\n";
+            for (const auto& [key, state] : ctx.profile_blocked.at(name)) {
+                std::cout << "    " << key << "  " << state.state << "\n";
+                if (!state.detail.empty()) std::cout << "      " << state.detail << "\n";
+            }
+        }
+        std::cout << "\n";
+    }
+
+    std::cout << "this describes capability, not truth.\n";
+    return ok ? 0 : 1;
+}

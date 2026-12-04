@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "history.induction",
+  "backend": "rocq",
+  "statement": "Legal finite histories preserve an initial simulation relation when every legal concrete step simulates its abstract step.",
+  "scope": {
+    "subject": "abstract theorem",
+    "history": "arbitrary finite list",
+    "types": "parametric",
+    "instance": "conditional; no C++ instantiation"
+  },
+  "assumptions": [
+    "An initial related pair, a legal history, and one-step simulation are explicit theorem premises."
+  ],
+  "contracts": [
+    "examples/reducer/HistoryClaim.v",
+    "examples/reducer/Legal.v"
+  ],
+  "subjects": [
+    "examples/reducer/History.v"
+  ],
+  "params": {
+    "dir": "examples/reducer",
+    "units": [
+      "Legal",
+      "History"
+    ],
+    "claim": "HistoryClaim"
+  },
+  "tools": [
+    "bash",
+    "timeout",
+    "jq",
+    "rocq",
+    "rocqchk"
+  ],
+  "env": [
+    "PATH",
+    "LC_ALL",
+    "LANG",
+    "COQLIB",
+    "COQCORELIB",
+    "ROCQLIB",
+    "ROCQRUNTIMELIB",
+    "OCAMLPATH",
+    "OCAMLFIND_CONF",
+    "COQPATH",
+    "ROCQPATH"
+  ],
+  "seconds": 180
+}

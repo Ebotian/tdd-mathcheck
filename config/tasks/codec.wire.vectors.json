@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "codec.wire.vectors",
+  "backend": "native",
+  "statement": "Compare the production encoder and decoder with the expected wire bytes for each valid message.",
+  "scope": {
+    "subject": "compiled production C++ header",
+    "valid_messages": 512,
+    "domain": "all valid tag/payload pairs"
+  },
+  "assumptions": [
+    "Wire vectors follow tag byte then payload byte; invalid wires are outside this check."
+  ],
+  "contracts": [
+    "examples/codec/bridge.cpp"
+  ],
+  "subjects": [
+    "examples/codec/codec.hpp"
+  ],
+  "params": {
+    "entry": "examples/codec/bridge.cpp"
+  },
+  "tools": [
+    "bash",
+    "timeout",
+    "jq",
+    "g++",
+    "as",
+    "ld"
+  ],
+  "env": [
+    "PATH",
+    "LC_ALL",
+    "LANG"
+  ],
+  "seconds": 60
+}

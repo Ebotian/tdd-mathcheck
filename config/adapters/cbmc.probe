@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Capability probe: a trivial assertion is proved, not merely parsed.
+set -eu
+cbmc --version
+cat > probe.c <<'EOF'
+int main(void) { int x = 0; __CPROVER_assert(x == 0, "trivial"); return 0; }
+EOF
+cbmc probe.c --unwind 1 > /dev/null

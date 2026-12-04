@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Capability probe: a C++23 program compiles, links and runs here.
+set -eu
+g++ --version | head -1
+printf '#include <iostream>\nint main() { std::cout << "ok\\n"; }\n' > probe.cpp
+g++ -std=c++23 -o probe probe.cpp
+./probe | grep -qx ok

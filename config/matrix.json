@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "requirements": [
+    {
+      "id": "HELLO-01",
+      "title": "Calling greet with World returns Hello, World!"
+    },
+    {
+      "id": "HELLO-02",
+      "title": "Calling greet with an empty string falls back to Hello, Guest!"
+    },
+    {
+      "id": "FRAME-01",
+      "title": "A complete module replacement is exact and preserves other modules, within each stated domain."
+    },
+    {
+      "id": "HIST-01",
+      "title": "For legal finite histories, initial and one-step simulation imply history simulation."
+    },
+    {
+      "id": "CODEC-RT",
+      "title": "Valid tag and payload values survive an encode/decode round trip in each stated domain."
+    },
+    {
+      "id": "CODEC-WIRE",
+      "title": "The compiled encoder emits tag byte followed by payload byte for every valid message."
+    }
+  ],
+  "columns": {
+    "hello.behavior": {
+      "inventory": "config/inventories/hello.json"
+    },
+    "reducer.frame.model": {
+      "requirements": [
+        "FRAME-01"
+      ]
+    },
+    "reducer.frame.cpp": {
+      "requirements": [
+        "FRAME-01"
+      ]
+    },
+    "history.induction": {
+      "requirements": [
+        "HIST-01"
+      ]
+    },
+    "codec.roundtrip.model": {
+      "requirements": [
+        "CODEC-RT"
+      ]
+    },
+    "codec.wire.cpp": {
+      "requirements": [
+        "CODEC-RT"
+      ]
+    },
+    "codec.wire.vectors": {
+      "requirements": [
+        "CODEC-RT",
+        "CODEC-WIRE"
+      ]
+    }
+  }
+}

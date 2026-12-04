@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Capability probe: the kernel runs and the Stdlib it ships with can be loaded.
+set -eu
+rocq --version
+rocqchk --version
+printf 'Check nat.\n' > core.v
+rocq compile core.v
+printf 'From Stdlib Require Import List.\nCheck cons.\n' > stdlib.v
+rocq compile stdlib.v

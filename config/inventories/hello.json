@@ -1,0 +1,6 @@
+{
+  "scope": "hello",
+  "cases": [
+    {"id": "hello::[HELLO-01] greet World", "requirements": ["HELLO-01"]}
+  ]
+}

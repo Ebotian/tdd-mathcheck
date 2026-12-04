@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "id": "codec.roundtrip.model",
+  "backend": "rocq",
+  "statement": "The abstract decoder inverts the encoder on every valid tag/payload message.",
+  "scope": {
+    "subject": "Rocq list-of-naturals wire model",
+    "tag": "bool",
+    "payload": "0..255"
+  },
+  "assumptions": [
+    "Payload < 256."
+  ],
+  "contracts": [
+    "examples/codec/Format.v",
+    "examples/codec/CodecClaim.v"
+  ],
+  "subjects": [
+    "examples/codec/Codec.v"
+  ],
+  "params": {
+    "dir": "examples/codec",
+    "units": [
+      "Format",
+      "Codec"
+    ],
+    "claim": "CodecClaim"
+  },
+  "tools": [
+    "bash",
+    "timeout",
+    "jq",
+    "rocq",
+    "rocqchk"
+  ],
+  "env": [
+    "PATH",
+    "LC_ALL",
+    "LANG",
+    "COQLIB",
+    "COQCORELIB",
+    "ROCQLIB",
+    "ROCQRUNTIMELIB",
+    "OCAMLPATH",
+    "OCAMLFIND_CONF",
+    "COQPATH",
+    "ROCQPATH"
+  ],
+  "seconds": 180
+}

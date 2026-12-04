@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "id": "codec.wire.cpp",
+  "backend": "cbmc",
+  "statement": "Check roundtrip, tag acceptance for length two and rejection of one-byte input.",
+  "scope": {
+    "subject": "production C++ header",
+    "payload": "8-bit",
+    "wire_lengths": [
+      1,
+      2
+    ],
+    "unwind": 5
+  },
+  "assumptions": [
+    "Readable input storage of the stated length; length-two bytes and message payload are symbolic."
+  ],
+  "contracts": [
+    "examples/codec/check.cpp"
+  ],
+  "subjects": [
+    "examples/codec/codec.hpp"
+  ],
+  "params": {
+    "entry": "examples/codec/check.cpp",
+    "unwind": 5,
+    "assertions": [
+      "production roundtrip",
+      "recognize tags",
+      "reject truncated"
+    ]
+  },
+  "tools": [
+    "bash",
+    "timeout",
+    "jq",
+    "cbmc",
+    "gcc",
+    "g++"
+  ],
+  "env": [
+    "PATH",
+    "LC_ALL",
+    "LANG"
+  ],
+  "seconds": 60
+}

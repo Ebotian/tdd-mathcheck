@@ -1,0 +1,7 @@
+(set-logic QF_AUFLIA)
+(declare-const before (Array Int Int))
+(declare-const target Int)
+(declare-const other Int)
+(declare-const incoming Int)
+(assert (distinct target other))
+(define-fun after () (Array Int Int) (store before target incoming))

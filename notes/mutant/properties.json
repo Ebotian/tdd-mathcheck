@@ -1,0 +1,2830 @@
+[
+  {
+    "program": "CBMC 6.11.0 (cbmc-6.11.0)"
+  },
+  {
+    "messageText": "CBMC version 6.11.0 (cbmc-6.11.0) 64-bit x86_64 linux",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Type-checking check",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Generating GOTO Program",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Adding CPROVER library (x86_64)",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Removal of function pointers and virtual functions",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Generic Property Instrumentation",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Starting Bounded Model Checking",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Passing problem to propositional reduction",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "converting SSA",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Running propositional reduction",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "SAT checker: instance is SATISFIABLE",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Building error trace",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "Running propositional reduction",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "messageText": "SAT checker: instance is UNSATISFIABLE",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "result": [
+      {
+        "description": "array 'before'.reducer::State::inventory upper bound in before.inventory[(signed long int)i]",
+        "property": "main.array_bounds.1",
+        "sourceLocation": {
+          "comment": "array 'before'.reducer::State::inventory upper bound in before.inventory[(signed long int)i]",
+          "file": "check.cpp",
+          "function": "main",
+          "line": "6",
+          "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check", "checked:memory-leak-check", "checked:memory-cleanup-check", "checked:float-div-by-zero-check", "checked:enum-range-check", "checked:unsigned-overflow-check", "checked:pointer-overflow-check", "checked:conversion-check", "checked:float-overflow-check", "checked:nan-check" ],
+          "propertyClass": "array bounds",
+          "propertyFatal": true,
+          "propertyId": "main.array_bounds.1"
+        },
+        "status": "SUCCESS"
+      },
+      {
+        "description": "array 'after'.reducer::State::inventory upper bound in after.inventory[(signed long int)target]",
+        "property": "main.array_bounds.2",
+        "sourceLocation": {
+          "comment": "array 'after'.reducer::State::inventory upper bound in after.inventory[(signed long int)target]",
+          "file": "check.cpp",
+          "function": "main",
+          "line": "12",
+          "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check", "checked:memory-leak-check", "checked:memory-cleanup-check", "checked:float-div-by-zero-check", "checked:enum-range-check", "checked:unsigned-overflow-check", "checked:pointer-overflow-check", "checked:conversion-check", "checked:float-overflow-check", "checked:nan-check" ],
+          "propertyClass": "array bounds",
+          "propertyFatal": true,
+          "propertyId": "main.array_bounds.2"
+        },
+        "status": "SUCCESS"
+      },
+      {
+        "description": "target exact",
+        "property": "main.assertion.1",
+        "sourceLocation": {
+          "comment": "target exact",
+          "file": "check.cpp",
+          "function": "main",
+          "line": "12",
+          "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ],
+          "propertyClass": "assertion",
+          "propertyId": "main.assertion.1"
+        },
+        "status": "FAILURE",
+        "trace": [
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "<built-in-additions>",
+              "line": "29",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "location-only",
+            "thread": 0
+          },
+          {
+            "function": {
+              "displayName": "__CPROVER_initialize()",
+              "identifier": "__CPROVER_initialize",
+              "sourceLocation": {
+                "file": "<built-in-additions>",
+                "line": "29"
+              }
+            },
+            "hidden": true,
+            "internal": false,
+            "sourceLocation": {
+              "file": "<built-in-additions>",
+              "line": "29",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "__CPROVER_dead_object",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "<built-in-additions>",
+              "line": "13",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "NULL",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "__CPROVER_deallocated",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "<built-in-additions>",
+              "line": "12",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "NULL",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "__CPROVER_memory_leak",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "<built-in-additions>",
+              "line": "14",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "NULL",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "__CPROVER_rounding_mode",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "<built-in-additions>",
+              "line": "22",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000000",
+              "data": "0",
+              "name": "integer",
+              "type": "signed int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "constant_infinity_uint",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "<built-in-additions>",
+              "line": "9",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000000",
+              "data": "0u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "function": {
+              "displayName": "#cpp_dynamic_initialization#check",
+              "identifier": "#cpp_dynamic_initialization#check",
+              "sourceLocation": {}
+            },
+            "hidden": false,
+            "internal": true,
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "function": {
+              "displayName": "#cpp_dynamic_initialization#check",
+              "identifier": "#cpp_dynamic_initialization#check",
+              "sourceLocation": {}
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "function": {
+              "displayName": "__CPROVER_initialize()",
+              "identifier": "__CPROVER_initialize",
+              "sourceLocation": {
+                "file": "<built-in-additions>",
+                "line": "29"
+              }
+            },
+            "hidden": true,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "line": "4",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "location-only",
+            "thread": 0
+          },
+          {
+            "function": {
+              "displayName": "main()",
+              "identifier": "main",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "4"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "line": "4",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "5",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "members": [
+                {
+                  "name": "reducer::State::inventory",
+                  "value": {
+                    "elements": [
+                      {
+                        "index": 0,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 1,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 2,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 3,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      }
+                    ],
+                    "name": "array"
+                  }
+                }
+              ],
+              "name": "struct"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "i",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "hide": true,
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000000",
+              "data": "0u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "i",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ],
+              "workingDirectory": "/workspace/work/mutant-witness"
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000000",
+              "data": "0u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "loop-head",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "goto_symex$$return_value$$arbitrary_byte()",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "__CPROVER_dead_object",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "NULL",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[0l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "i",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000001",
+              "data": "1u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "loop-head",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "goto_symex$$return_value$$arbitrary_byte()",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "__CPROVER_dead_object",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "NULL",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[1l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "i",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000010",
+              "data": "2u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "loop-head",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "goto_symex$$return_value$$arbitrary_byte()",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "__CPROVER_dead_object",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "NULL",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[2l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "i",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000011",
+              "data": "3u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "loop-head",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "01000000",
+              "data": "64",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "goto_symex$$return_value$$arbitrary_byte()",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "01000000",
+              "data": "64",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "__CPROVER_dead_object",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "NULL",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "01000000",
+              "data": "64",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[3l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "01000000",
+              "data": "64",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "i",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000100",
+              "data": "4u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "6",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "loop-head",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "target",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "hide": true,
+              "line": "7",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000000",
+              "data": "0u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "return_value_arbitrary_unsigned",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "7",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000000",
+              "data": "0u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_unsigned()",
+              "identifier": "arbitrary_unsigned()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "3"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "7",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_unsigned",
+              "line": "3",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000000",
+              "data": "0u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_unsigned",
+              "line": "3",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000011",
+              "data": "3u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "goto_symex$$return_value$$arbitrary_unsigned()",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_unsigned",
+              "line": "3",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000011",
+              "data": "3u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "__CPROVER_dead_object",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_unsigned",
+              "line": "3",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "v!0@1",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_unsigned()",
+              "identifier": "arbitrary_unsigned()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "3"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_arbitrary_unsigned",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "7",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000011",
+              "data": "3u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "target",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "7",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000011",
+              "data": "3u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "8",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "location-only",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "members",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "hide": true,
+              "line": "9",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte$0",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "9",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "9",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000",
+              "data": "0",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "v",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "10011111",
+              "data": "159",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "goto_symex$$return_value$$arbitrary_byte()",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "10011111",
+              "data": "159",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "__CPROVER_dead_object",
+            "mode": "C",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "arbitrary_byte",
+              "line": "2",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "data": "v!0@1",
+              "name": "pointer",
+              "type": "const void *"
+            }
+          },
+          {
+            "function": {
+              "displayName": "arbitrary_byte()",
+              "identifier": "arbitrary_byte()",
+              "sourceLocation": {
+                "file": "check.cpp",
+                "line": "2"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_arbitrary_byte$0",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "9",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "10011111",
+              "data": "159",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "members",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "9",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "10011111",
+              "data": "159",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "report",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "hide": true,
+              "line": "10",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "members": [
+                {
+                  "name": "reducer::Complete::module",
+                  "value": {
+                    "binary": "00000000000000000000000000000000",
+                    "data": "0u",
+                    "name": "integer",
+                    "type": "const unsigned int",
+                    "width": 32
+                  }
+                },
+                {
+                  "name": "reducer::Complete::members",
+                  "value": {
+                    "binary": "00000000",
+                    "data": "0",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                }
+              ],
+              "name": "struct"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "report.module",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "10",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000011",
+              "data": "3u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "report.members",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "10",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "10011111",
+              "data": "159",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "after",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "hide": true,
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "members": [
+                {
+                  "name": "reducer::State::inventory",
+                  "value": {
+                    "elements": [
+                      {
+                        "index": 0,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 1,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 2,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 3,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      }
+                    ],
+                    "name": "array"
+                  }
+                }
+              ],
+              "name": "struct"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": true,
+            "internal": false,
+            "lhs": "return_value_replace",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "members": [
+                {
+                  "name": "reducer::State::inventory",
+                  "value": {
+                    "elements": [
+                      {
+                        "index": 0,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 1,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 2,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      },
+                      {
+                        "index": 3,
+                        "value": {
+                          "binary": "00000000",
+                          "data": "0",
+                          "name": "integer",
+                          "type": "unsigned char",
+                          "width": 8
+                        }
+                      }
+                    ],
+                    "name": "array"
+                  }
+                }
+              ],
+              "name": "struct"
+            }
+          },
+          {
+            "function": {
+              "displayName": "reducer::replace(struct reducer::State, struct reducer::Complete)",
+              "identifier": "reducer::replace(struct_tag(identifier=reducer::tag-State),struct_tag(identifier=reducer::tag-Complete))",
+              "sourceLocation": {
+                "file": "reducer.hpp",
+                "line": "9"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "function-call",
+            "thread": 0
+          },
+          {
+            "assignmentType": "actual-parameter",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "elements": [
+                {
+                  "index": 0,
+                  "value": {
+                    "binary": "11001001",
+                    "data": "201",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 1,
+                  "value": {
+                    "binary": "11111011",
+                    "data": "251",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 2,
+                  "value": {
+                    "binary": "11100000",
+                    "data": "224",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 3,
+                  "value": {
+                    "binary": "01000000",
+                    "data": "64",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                }
+              ],
+              "name": "array"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[0l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[1l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[2l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[3l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "01000000",
+              "data": "64",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "actual-parameter",
+            "hidden": false,
+            "internal": false,
+            "lhs": "report.module",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "00000000000000000000000000000011",
+              "data": "3u",
+              "name": "integer",
+              "type": "const unsigned int",
+              "width": 32
+            }
+          },
+          {
+            "assignmentType": "actual-parameter",
+            "hidden": false,
+            "internal": false,
+            "lhs": "report.members",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "10011111",
+              "data": "159",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "hidden": false,
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "10",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "location-only",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[3l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11011111",
+              "data": "223",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[0l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[1l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[2l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "before.inventory[3l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11011111",
+              "data": "223",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "tag-Complete)).inventory",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "12",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "elements": [
+                {
+                  "index": 0,
+                  "value": {
+                    "binary": "11001001",
+                    "data": "201",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 1,
+                  "value": {
+                    "binary": "11111011",
+                    "data": "251",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 2,
+                  "value": {
+                    "binary": "11100000",
+                    "data": "224",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 3,
+                  "value": {
+                    "binary": "11011111",
+                    "data": "223",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                }
+              ],
+              "name": "array"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "tag-Complete)).inventory[0l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "12",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "tag-Complete)).inventory[1l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "12",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "tag-Complete)).inventory[2l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "12",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "tag-Complete)).inventory[3l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "reducer.hpp",
+              "function": "replace",
+              "line": "12",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11011111",
+              "data": "223",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "function": {
+              "displayName": "reducer::replace(struct reducer::State, struct reducer::Complete)",
+              "identifier": "reducer::replace(struct_tag(identifier=reducer::tag-State),struct_tag(identifier=reducer::tag-Complete))",
+              "sourceLocation": {
+                "file": "reducer.hpp",
+                "line": "9"
+              }
+            },
+            "hidden": false,
+            "internal": false,
+            "stepType": "function-return",
+            "thread": 0
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_replace.inventory",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "elements": [
+                {
+                  "index": 0,
+                  "value": {
+                    "binary": "11001001",
+                    "data": "201",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 1,
+                  "value": {
+                    "binary": "11111011",
+                    "data": "251",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 2,
+                  "value": {
+                    "binary": "11100000",
+                    "data": "224",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 3,
+                  "value": {
+                    "binary": "11011111",
+                    "data": "223",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                }
+              ],
+              "name": "array"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_replace.inventory[0l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_replace.inventory[1l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_replace.inventory[2l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "return_value_replace.inventory[3l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11011111",
+              "data": "223",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "after.inventory",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "elements": [
+                {
+                  "index": 0,
+                  "value": {
+                    "binary": "11001001",
+                    "data": "201",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 1,
+                  "value": {
+                    "binary": "11111011",
+                    "data": "251",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 2,
+                  "value": {
+                    "binary": "11100000",
+                    "data": "224",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                },
+                {
+                  "index": 3,
+                  "value": {
+                    "binary": "11011111",
+                    "data": "223",
+                    "name": "integer",
+                    "type": "unsigned char",
+                    "width": 8
+                  }
+                }
+              ],
+              "name": "array"
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "after.inventory[0l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11001001",
+              "data": "201",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "after.inventory[1l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11111011",
+              "data": "251",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "after.inventory[2l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11100000",
+              "data": "224",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "assignmentType": "variable",
+            "hidden": false,
+            "internal": false,
+            "lhs": "after.inventory[3l]",
+            "mode": "cpp",
+            "sourceLocation": {
+              "file": "check.cpp",
+              "function": "main",
+              "line": "11",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ]
+            },
+            "stepType": "assignment",
+            "thread": 0,
+            "value": {
+              "binary": "11011111",
+              "data": "223",
+              "name": "integer",
+              "type": "unsigned char",
+              "width": 8
+            }
+          },
+          {
+            "hidden": false,
+            "internal": false,
+            "property": "main.assertion.1",
+            "reason": "target exact",
+            "sourceLocation": {
+              "comment": "target exact",
+              "file": "check.cpp",
+              "function": "main",
+              "line": "12",
+              "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ],
+              "propertyClass": "assertion",
+              "propertyId": "main.assertion.1"
+            },
+            "stepType": "failure",
+            "thread": 0
+          }
+        ]
+      },
+      {
+        "description": "array 'after'.reducer::State::inventory upper bound in after.inventory[(signed long int)other]",
+        "property": "main.array_bounds.3",
+        "sourceLocation": {
+          "comment": "array 'after'.reducer::State::inventory upper bound in after.inventory[(signed long int)other]",
+          "file": "check.cpp",
+          "function": "main",
+          "line": "15",
+          "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check", "checked:memory-leak-check", "checked:memory-cleanup-check", "checked:float-div-by-zero-check", "checked:enum-range-check", "checked:unsigned-overflow-check", "checked:pointer-overflow-check", "checked:conversion-check", "checked:float-overflow-check", "checked:nan-check" ],
+          "propertyClass": "array bounds",
+          "propertyFatal": true,
+          "propertyId": "main.array_bounds.3"
+        },
+        "status": "SUCCESS"
+      },
+      {
+        "description": "array 'before'.reducer::State::inventory upper bound in before.inventory[(signed long int)other]",
+        "property": "main.array_bounds.4",
+        "sourceLocation": {
+          "comment": "array 'before'.reducer::State::inventory upper bound in before.inventory[(signed long int)other]",
+          "file": "check.cpp",
+          "function": "main",
+          "line": "15",
+          "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check", "checked:memory-leak-check", "checked:memory-cleanup-check", "checked:float-div-by-zero-check", "checked:enum-range-check", "checked:unsigned-overflow-check", "checked:pointer-overflow-check", "checked:conversion-check", "checked:float-overflow-check", "checked:nan-check" ],
+          "propertyClass": "array bounds",
+          "propertyFatal": true,
+          "propertyId": "main.array_bounds.4"
+        },
+        "status": "SUCCESS"
+      },
+      {
+        "description": "other preserved",
+        "property": "main.assertion.2",
+        "sourceLocation": {
+          "comment": "other preserved",
+          "file": "check.cpp",
+          "function": "main",
+          "line": "15",
+          "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check" ],
+          "propertyClass": "assertion",
+          "propertyId": "main.assertion.2"
+        },
+        "status": "SUCCESS"
+      },
+      {
+        "description": "array 'before'.reducer::State::inventory upper bound in before.inventory[(signed long int)report.module]",
+        "property": "replace.array_bounds.1",
+        "sourceLocation": {
+          "comment": "array 'before'.reducer::State::inventory upper bound in before.inventory[(signed long int)report.module]",
+          "file": "reducer.hpp",
+          "function": "replace",
+          "line": "11",
+          "pragma": [ "checked:bounds-check", "checked:pointer-check", "checked:div-by-zero-check", "checked:signed-overflow-check", "checked:undefined-shift-check", "checked:pointer-primitive-check", "checked:memory-leak-check", "checked:memory-cleanup-check", "checked:float-div-by-zero-check", "checked:enum-range-check", "checked:unsigned-overflow-check", "checked:pointer-overflow-check", "checked:conversion-check", "checked:float-overflow-check", "checked:nan-check" ],
+          "propertyClass": "array bounds",
+          "propertyFatal": true,
+          "propertyId": "replace.array_bounds.1"
+        },
+        "status": "SUCCESS"
+      }
+    ]
+  },
+  {
+    "messageText": "VERIFICATION FAILED",
+    "messageType": "STATUS-MESSAGE"
+  },
+  {
+    "cProverStatus": "failure"
+  }
+]

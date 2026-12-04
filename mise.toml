@@ -1,0 +1,5 @@
+[tools]
+typst = "latest"
+tinymist = "latest"
+entr = "latest"
+lefthook = "latest"

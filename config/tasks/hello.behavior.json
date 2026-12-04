@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "id": "hello.behavior",
+  "backend": "cases",
+  "statement": "The complete hello test inventory is reported and every reported case passes.",
+  "scope": {
+    "module": "hello",
+    "coverage": "complete",
+    "case_source": "src/hello/hello.test.sh"
+  },
+  "assumptions": [
+    "The producer reports the outcome of each executed case truthfully. The approved case IDs and requirement bindings are compared independently."
+  ],
+  "contracts": [
+    "src/hello/hello.spec.typ",
+    "src/hello/hello.test.sh",
+    "config/inventories/hello.json",
+    "config/adapters/cases.jq"
+  ],
+  "subjects": [
+    "src/hello/hello.sh"
+  ],
+  "params": {
+    "entry": "src/hello/hello.test.sh",
+    "scope": "hello",
+    "inventory": "config/inventories/hello.json"
+  },
+  "tools": [
+    "bash",
+    "timeout",
+    "jq"
+  ],
+  "env": [
+    "PATH",
+    "LANG",
+    "LC_ALL"
+  ],
+  "seconds": 20
+}

@@ -1,0 +1,45 @@
+{
+  "matrix": {
+    "file": "config/matrix.json",
+    "required": [
+      "HELLO-01",
+      "FRAME-01",
+      "HIST-01",
+      "CODEC-RT",
+      "CODEC-WIRE"
+    ],
+    "retired": "config/retired.jsonl",
+    "sha256": "06587b30b45f05345b7dfb3c841e16f1b3c6b3c3a80dace4861678478e6984e9"
+  },
+  "requires": {
+    "codec.roundtrip.model": {
+      "kind": "kernel-checked",
+      "pin": "7bb90ee921cfcd926c721f587e566637b35a09914dac497e820900c858cde35c"
+    },
+    "codec.wire.cpp": {
+      "kind": "bounded",
+      "pin": "c05e819a92c4051880667ebd853fe1547d922fdbab3f41a03916300fd3c9aa5c"
+    },
+    "codec.wire.vectors": {
+      "kind": "tested",
+      "pin": "124d2b8e575efea09d3c51b9ffaa282d411283dcc2978cbaf4de8695c27053bc"
+    },
+    "hello.behavior": {
+      "kind": "tested",
+      "pin": "403944dfe1e4f6aded563db9b9dddfb665588704977bff41323c203b28ea1a08"
+    },
+    "history.induction": {
+      "kind": "kernel-checked",
+      "pin": "18e18b7b7c54a5da807fd0c32507f9505166f627e478ac285569b6b6deefefda"
+    },
+    "reducer.frame.cpp": {
+      "kind": "bounded",
+      "pin": "34fb1eb160d8d0e8beb0853cc94ad3071507234a04896ed4933e99eac8a9e997"
+    },
+    "reducer.frame.model": {
+      "kind": "unsat",
+      "pin": "daf304034c421352ac6ad3b65d835f759124925c4fedb94f32c1be260744421e"
+    }
+  },
+  "schema": 1
+}

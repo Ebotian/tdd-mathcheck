@@ -1,0 +1,22 @@
+{
+  "matrix": {
+    "file": "config/matrix.json",
+    "required": [
+      "HELLO-01",
+      "CODEC-WIRE"
+    ],
+    "retired": "config/retired.jsonl",
+    "sha256": "06587b30b45f05345b7dfb3c841e16f1b3c6b3c3a80dace4861678478e6984e9"
+  },
+  "requires": {
+    "codec.wire.vectors": {
+      "kind": "tested",
+      "pin": "124d2b8e575efea09d3c51b9ffaa282d411283dcc2978cbaf4de8695c27053bc"
+    },
+    "hello.behavior": {
+      "kind": "tested",
+      "pin": "403944dfe1e4f6aded563db9b9dddfb665588704977bff41323c203b28ea1a08"
+    }
+  },
+  "schema": 1
+}

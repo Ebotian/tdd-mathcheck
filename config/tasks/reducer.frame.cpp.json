@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "reducer.frame.cpp",
+  "backend": "cbmc",
+  "statement": "A complete replacement writes the exact membership byte and leaves any other module unchanged.",
+  "scope": {
+    "subject": "production C++ header",
+    "modules": 4,
+    "case_slots": 8,
+    "history": "one step",
+    "unwind": 5
+  },
+  "assumptions": [
+    "Target and observer are valid distinct indices; unsigned char is 8 bits on selected target."
+  ],
+  "contracts": [
+    "examples/reducer/check.cpp"
+  ],
+  "subjects": [
+    "examples/reducer/reducer.hpp"
+  ],
+  "params": {
+    "entry": "examples/reducer/check.cpp",
+    "unwind": 5,
+    "assertions": [
+      "target exact",
+      "other preserved"
+    ]
+  },
+  "tools": [
+    "bash",
+    "timeout",
+    "jq",
+    "cbmc",
+    "gcc",
+    "g++"
+  ],
+  "env": [
+    "PATH",
+    "LC_ALL",
+    "LANG"
+  ],
+  "seconds": 60
+}

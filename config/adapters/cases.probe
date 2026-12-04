@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Capability probe: bash and jq are new enough for the case adapter.
+set -eu
+bash --version | head -1
+jq --version
+printf '{"a":1}' | jq -e '.a == 1' > /dev/null

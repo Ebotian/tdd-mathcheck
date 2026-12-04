@@ -1,0 +1,8 @@
+pre-commit:
+  commands:
+    check:
+      run: make check
+pre-push:
+  commands:
+    verify:
+      run: make verify

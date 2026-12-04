@@ -1,0 +1,10 @@
+pre-commit:
+  commands:
+    check:
+      run: make check
+    verify-local:
+      run: make verify PROFILE=local
+pre-push:
+  commands:
+    verify-release:
+      run: make verify PROFILE=release
