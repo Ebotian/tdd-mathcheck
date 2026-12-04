@@ -1,112 +1,147 @@
-# Spec Flow · 工程化数学验证模板
+# tdd-mathcheck
 
-这是可独立解压运行的完整项目。根目录有 C++23 证据驱动器、原生证明与测试、政策门禁、Typst 规格报告和 Git 钩子。原始 HTML 讨论收录在 `archive/`。下文所有命令均在解压后的 `spec-flow/` 根目录运行。
+契约驱动的需求台账、多后端验证驱动器与单二进制项目脚手架（核心工具为 `mathcheck`）。
 
-| 想看什么 | 入口 |
+每条需求挂到验证任务上，每条任务产出带输入与环境指纹的只读证据，门禁只接受被政策明确批准的指纹；CLI 查询与 Typst 规格文档读取同一份裁决投影（`.build/merged.json`）。
+
+---
+
+## 快速开始（单文件二进制开箱即用）
+
+从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `mathcheck-0.1.0-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
+
+```sh
+chmod +x mathcheck-0.1.0-x86_64-linux
+./mathcheck-0.1.0-x86_64-linux --version
+./mathcheck-0.1.0-x86_64-linux init my-project
+cd my-project
+```
+
+生成的项目直接把编排放在根目录，没有任何 `.md` 文档或多余外壳：
+
+```text
+my-project/
+├── .gitignore       # 忽略 .build/ 与 /bin/
+├── App.typ          # Typst 规格报告入口
+├── Makefile         # 生命周期命令：check / verify / gate / doc / clean
+├── bin/mathcheck    # 若 PATH 上未安装同 SHA-256 的 mathcheck，则自动内附一份
+├── config/          # 需求目录、任务定义、清单、政策 profile 与后端适配器
+├── lefthook.yml     # pre-commit -> make check；pre-push -> make verify
+├── mathcheck.json   # 工具版本约束
+└── src/hello/       # 示例业务代码、规格切片与用例测试
+```
+
+生成的 [Makefile](template/Makefile) 会优先使用 `./bin/mathcheck`；当你把 `mathcheck` 安装到系统 `PATH` 并删掉 `./bin/` 后，会自动回退到全局 `mathcheck`。直接在根目录运行：
+
+```sh
+make            # 默认执行 check：五模块静态自洽性与主机能力检查
+make verify     # 真跑已批准任务，产出 .build/evidence/run-*/report.json 与 .build/merged.json
+make gate       # 复核最近一次运行的证据、指纹与输入文件是否仍然有效
+make doc        # 执行 verify + report 并编译 .build/specification.pdf
+```
+
+---
+
+## `mathcheck` CLI 参考
+
+`mathcheck --help`（与 `init`）在任意目录均可运行，无需处于项目根目录。
+
+| 命令 | 作用 |
 |---|---|
-| 本地运行 Hello 模块与 512 个报文向量 | `make` |
-| 重新验证全部七项义务 | `make verify` |
-| 检查反例、过期证据、空泛结论和工具故障 | `make test-formal` |
-| 生成当前发布规格 PDF | `make doc`，输出在 `.build/specification.pdf` |
-| 只用本地工具生成开发版 PDF | `make doc PROFILE=local` |
-| 生成一份可交付的证据归档 | `make archive`，输出在 `.build/archive/` |
-| 查性质、范围和对应的原始证据 | `.build/archive/example-run/report.json` 及各义务子目录 |
-| 检查项目自洽性与各后端能力 | `make check`（支持 `MODULE=...`、`STRICT=1`、`JSON=1`） |
-| 检查验证器自身是否仍会拒绝坏输入 | `make selftest` |
-| 构建发布二进制与校验和 | `make release`，输出在 `.build/dist/` |
-| 安装到 PATH | `make install PREFIX=/usr/local` |
-| 初始化平铺项目骨架 | `mathcheck init [dir]`（按需附带 `./bin/mathcheck`） |
-| 打成即用型平铺发行包 | `make dist`，输出在 `.build/dist/`（附外部 `.sha256`） |
-| 加一条需求 | `make require-add ID=R-0001 TITLE=... TASK=hello.behavior` |
-| 退役一条需求 | `make retire ID=HELLO-02` |
-| 从实际运行草拟用例清单 | `make draft ID=hello.behavior` |
-| 批准新的指纹 | `make approve`（或 `mathcheck approve <profile> [task]`） |
+| `mathcheck init [DIR] [--bin\|--no-bin]` | 在目标目录生成平铺项目骨架并自检；`--bin`/`--no-bin` 显式控制是否写入 `./bin/mathcheck` |
+| `mathcheck check [MODULE] [--strict] [--json]` | 执行静态检查（不写 `.build/evidence/`）。可选单跑 `version` \| `registry` \| `tasks` \| `policies` \| `capability`；`--strict` 将能力缺失或未引用任务视为阻塞 |
+| `mathcheck verify PROFILE` | 按政策执行全部任务、生成只读证据并执行一次 `gate` 复核 |
+| `mathcheck refresh PROFILE` | 仅重跑过期任务（需设置 `MATHCHECK_TOOLCHAIN_LOCK` 指向环境摘要文件才允许复用成功缓存） |
+| `mathcheck gate PROFILE [--json]` | 复核最近一次运行；若失效则逐项指出具体的 `subject`/`contract`/`adapter`/`tool`/`env`/`binding`/`artifact` 原因 |
+| `mathcheck report PROFILE [RC]` | 根据最近一次运行生成 `.build/merged.json` |
+| `mathcheck trace PROFILE [ID]` | 双向追踪某条需求或某个验证任务的所有证据边 |
+| `mathcheck pins` | 打印 `config/tasks/*.json` 当前的契约指纹（SHA-256） |
+| `mathcheck require add ID TITLE [TASK...]` | 向 `config/matrix.json` 添加需求（可同时绑定非 `cases` 任务列） |
+| `mathcheck draft TASK` | 执行一次 `cases` 任务并把观测到的用例草拟进 `config/inventories/<module>.json` |
+| `mathcheck retire ID` | 校验未被任何列/清单/必需列表绑定后，追加墓碑到 `config/retired.jsonl` 并从目录移除 |
+| `mathcheck approve PROFILE [TASK...]` | 审阅 diff 后批准当前任务指纹与目录联合哈希（`matrix.sha256`） |
+| `mathcheck --selftest` | 运行内置的 17 项一致性与模块隔离负向自检 |
+| `mathcheck --version` / `-V` | 打印版本号与驱动器自身 SHA-256 |
+| `mathcheck --help` / `-h` | 打印完整用法与退出码说明 |
 
-Hello 模块提供原始 Bash 业务代码、两个在 Typst 中呈现的需求和带需求 ID 的完整用例报告。`HELLO-01` 有通过证据；原始教学需求 `HELLO-02` 继续显示 uncovered。门禁要求登记的测试通过，发布是否必须覆盖每条需求由项目自行制定。Typst 汇总来自本次所选政策的证据。不同策略的证据不会套用同一个发布结论。
-`make check` 只读文件、不跑任何义务：按 `version` / `registry` / `tasks` / `policies` / `capability` 五个平等模块检查项目自洽性、墓碑连续性、清单静态绑定与主机能力（支持 `mathcheck check [module] [--strict] [--json]`，也可运行 `mathcheck --help` 查看全部命令）。它永不写 `.build/evidence`——描述的是能力，不是真值。
+**退出码**：`0` = 通过 / 正常；`1` = `check` 或 `gate` 阻塞；`2` = 参数错误或配置 / 执行异常。
 
-`make test-tag` 和 `make test-all` 都运行全部发布义务。`lefthook.yml` 将提交连接到本地策略，推送连接到发布策略。启用仓库钩子时运行 `lefthook install`。`make dev` 需要 Git 工作树、entr 和 tinymist。Agent stop hook 连续三次失败后结束自动重试，独立提交门禁仍会报告失败。
+---
 
-面向 Linux 的 C++23 验证模板。一个项目可以使用 C++ 实现、SMT-LIB 规格和 Rocq 定理，并为某次合并或发布声明必须取得的证据。模板按不同证据的原始含义判定是否满足门禁。
+## 静态检查与运行时护栏
+
+### 1. 五个平等的静态检查模块（`mathcheck check`）
+- **`version`**：核对 `mathcheck.json` 的版本与当前二进制一致。
+- **`registry`**：
+  - 无 Git 时即校验所有 profile 对 `(matrix.file, matrix.retired)` 的声明一致、ID 合法且唯一、**`live ∩ retired == ∅`**、墓碑格式合法。
+  - 处于 Git 仓库且 `HEAD` 存在目录时（按 `git rev-parse --show-prefix` 隔离，兼容子目录与临时测试目录），校验 `retired.jsonl` 历史行只增不改、`(HEAD_live ∪ HEAD_retired) ⊆ (cur_live ∪ cur_retired)`（允许同一次未提交工作区内连续 `require add` / `retire` 批处理），并汇总 `drift vs HEAD`。
+- **`tasks`**：校验任务定义、`declared_inputs` 与 `params` 文件引用；静态解析 `cases` 清单（`scope` 一致、case ID 唯一、绑定的需求均在 `live` 中且未绑定 `retired` ID）；未挂载到任何矩阵列或 profile 的任务归入 `unreferenced` 提示。
+- **`policies`**：核对矩阵列与任务绑定方式一致、profile 中的任务 `pin` 与 `matrix.sha256` 均为已批准值，以及 `matrix.required` 均在目录内。
+- **`capability`**：检查声明工具是否存在于 `PATH`，并运行各后端自带的 `config/adapters/<backend>.probe`（返回 `probed-ok` / `probe-failed` / `present-unprobed` / `missing`）。
+
+### 2. 运行时护栏与可观测性
+- **暂存隔离与可执行位**：`observe()` 把声明的 `contracts`、`subjects` 与适配器复制进 `.build/evidence/run-XXXXXX/<task>/` 并保留 `+x` 权限后再执行；运行结束再次校验输入哈希，防止执行期间文件被篡改（`changed-during-run`）。
+- **`cases` 适配器退出码语义**：[cases.sh](config/adapters/cases.sh) 直接执行具备可执行位的 `$entry`（否则 `sh "$entry"`）；只要标准输出产出可被 [cases.jq](config/adapters/cases.jq) 合法解析的报告（例如测试失败退出 `1` 但吐出完整 JSON），就按报告判为 `counterexample` / `inventory-mismatch` 等并直接打印失败 case ID 与 `message`；若进程崩溃且未产出有效报告，则透出退出码使驱动器记为 `tool-error`，并截取 `run.log` 尾部写入 `reason`。
+- **证据只读封存**：每次 `verify` 写入任务产物与 `report.json` 后，自动将对应文件设为 `0444` 只读（目录保持可写以便 `make clean` 清理）。
+- **细粒度过期归因**：`gate` 在发现过期或阻塞时，明确区分并输出具体原因（`subject changed`、`contract changed`、`adapter changed`、`tool changed`、`env changed`、`artifact missing/modified`、`contract pin changed` 或 `unapproved requirement catalog`）。
+
+---
 
 ## 需求与验证的双向矩阵
 
-打开 `.build/archive/specification.pdf` 即可看发布矩阵和实际范围。行是需求，列是验证义务。每条边只声明一次，报告同时生成行索引和列索引。同一用例可绑定多个需求，同一需求可要求多个不同验证方法。CLI 可以向任一方向查询：
+`config/matrix.json` 维护需求目录与非 `cases` 列绑定；`cases` 列绑定独立清单（如 `config/inventories/hello.json`），支持单个 `spec_id` 或非空无重复的 `spec_ids`。观测用例与已批准清单按 `(id, requirements)` 比对，缺项报 `missing`、多项报 `extra`、重绑报 `rebound`。
+
+各 profile 的 `matrix.required` 决定门禁必须满足的需求行：
+- 行状态：`supported`（全部关联边在范围内获支持）、`counterexample`、`partial-profile`、`outside-profile`、`uncovered`、`open`。
+- 任务结论：`unsat` / `bounded` / `kernel-checked` / `tested`（正面证据）、`counterexample`、`inventory-mismatch`、`invalid-report`、`skipped`、`partial`、`vacuous` / `insufficient-bound` / `unknown`、`unavailable` / `timeout` / `tool-error` / `open-assumptions` / `changed-during-run`、`unapproved`。
+
+---
+
+## 从源码构建与本仓库七项示例义务
+
+本仓库本身也是一个完整的 `mathcheck` 项目，演示了 C++ 实现、SMT-LIB 规格、CBMC 有界模型检查、Rocq 证明与 Bash 测试如何共享同一套需求矩阵。
+
+### 依赖与构建
+- **构建与本地验证依赖**：支持 C++23 的 `g++`（本仓库当前实测 `g++ (GCC) 16.2.1 20260810`，兼容 GCC 14+）、GNU Make、Bash、GNU `timeout`、`jq`。`third_party/nlohmann/json.hpp`（3.11.3）与 `src/sha256.hpp` 均已随源码内置，编译时通过 [tools/embed_template.sh](tools/embed_template.sh) 将平铺模板内嵌到二进制中，静态链接且跨路径可逐字节复现。
+- **PDF 与完整形式化验证可选依赖**：`typst`（实测 `0.15.1`）、`z3`（实测 `4.16.0`）、`cbmc`（实测 `6.11.0`）、`rocq` / `rocqchk`（实测 `9.2`）。参考工具包校验和见 [notes/tools.sha256](notes/tools.sha256)，CBMC 变异实验反例记录见 [notes/mutant/](notes/mutant/)。
 
 ```sh
-make verify
-make trace ID=CODEC-RT
-make trace ID=codec.wire.vectors
+make                    # 构建 .build/mathcheck 并验证 local 策略（hello.behavior + codec.wire.vectors）
+make check STRICT=1     # 五模块静态自洽性与全量能力检查
+make selftest           # 运行内置 17 项自检
+make test               # 运行原生回归测试（tests/regression.sh）与双向矩阵测试（tests/matrix.sh）
+make test-formal        # 在临时隔离副本中运行全部原生 + Z3/CBMC/Rocq 正负路径测试
+make verify             # 运行 release 策略的全部 7 项义务
+make doc                # 编译 .build/specification.pdf
+make archive            # 归档最近一次运行与 PDF 到 .build/archive/
+make release            # 产出 .build/dist/mathcheck-<version>-<arch>-linux 及其 .sha256
+make dist               # 通过 mathcheck init --bin 打出平铺即用发行包 .tar.gz 及其 .sha256
+make install PREFIX=/usr/local
 ```
 
-**批准与观测。** `config/matrix.json` 给出需求正文和形式验证列的绑定。用例列引用独立清单，如 `config/inventories/hello.json`；该文件列出批准的用例 ID 及需求集合，并作为对应义务的契约输入。报告可以使用单个 `spec_id` 或非空、无重复的 `spec_ids`。只有完整输出的 (ID, 绑定集合) 与清单严格相符，且每项实际通过，整列才返回 tested。重复 ID、空绑定、坏状态、错作用域会拒绝。缺项、多项和错绑保留逐项差异。部分报告保留有效反例，跳过的用例保留 skipped。明确批准的空清单允许 0 项，不能为任何需求提供支持。
+仓库钩子配置见 [lefthook.yml](lefthook.yml)（`pre-commit` 执行 `make check` 与 `make verify PROFILE=local`；`pre-push` 执行 `make verify PROFILE=release`）；Agent stop hook 见 [.agents/hooks/stop.sh](.agents/hooks/stop.sh)（连续 3 次本地验证失败后停止自动重试）。
 
-**门禁。** `config/profiles/<profile>.json` 的 `matrix.required` 规定哪些行必须获得支持。门禁同时检查必需义务与必需行。全无绑定为 uncovered，全在其他策略范围内为 outside-profile，只有部分列在本策略内为 partial-profile。只有所有关联边都获得其声明范围内的支持才返回 supported。已定位到合法绑定的失败用例构成行的 counterexample。多性质后端的整体反例保留在列上，未定位的需求行保持 open。单元格不表达“CBMC、Rocq 或测试哪个更强”，范围和前提随原始证据保留。
+### 七项示例义务
 
-**维护。** 修改需求目录或用例清单后，用 `make check`（以及 Git `HEAD` 漂移提示）核对变更并运行 `make approve`（或 `mathcheck approve <profile>`）更新批准指纹；改动源码后由 `make verify` / `make gate`（支持 `--json`）检验具体过期原因。没有用例后端的策略显示“不适用”。PDF 和 CLI 都使用驱动器写入的同一份矩阵。未配置 matrix 的自定义策略仍可按义务单独判定。
+| ID | 后端 | 命题与验证边界 |
+|---|---|---|
+| `hello.behavior` | `cases` | 执行 `src/hello/hello.test.sh` 并按 `config/inventories/hello.json` 校验范围、清单完整性、ID 唯一性与绑定（`HELLO-01` 已覆盖，`HELLO-02` 保留为 `uncovered` 示例）。 |
+| `reducer.frame.model` | `z3` | 对整数索引抽象数组验证完整替换与旁观模块保持；先查前提 `sat`，再查结论否定 `unsat`。 |
+| `reducer.frame.cpp` | `cbmc` | 对生产头文件 `examples/reducer/reducer.hpp` 在 4 模块、每模块 8 位、展开边界 5 下验证 `target exact` 与 `other preserved` 及其可达性。 |
+| `history.induction` | `rocq` | 参数化证明初始模拟关系与单步模拟蕴含任意有限合法历史的模拟关系（单步精化为显式定理前提）。 |
+| `codec.roundtrip.model` | `rocq` | 对列表模型证明两个标记值与所有小于 256 的自然数载荷满足解码逆转编码。 |
+| `codec.wire.cpp` | `cbmc` | 对生产头文件 `examples/codec/codec.hpp` 验证 2 字节消息往返、标记识别与 1 字节截断输入拒绝。 |
+| `codec.wire.vectors` | `native` | 编译 `examples/codec/bridge.cpp` 并穷举检查全部 512 个合法报文的线序与往返。 |
 
-## 从源码运行
+### 接入自定义后端或任务
+1. 在 `config/tasks/<task_id>.json` 声明 `id`、`backend`、`statement`、`scope`、`assumptions`、`contracts`、`subjects`、`params`、`tools`、`env`、`seconds`。
+2. 在 `config/adapters/<backend>.sh` 与 `config/adapters/<backend>.probe` 实现执行适配器（从当前目录 `task.json` 读参数，结束时写单行 `verdict`）与主机能力探针。
+3. 将任务与需求登记到 `config/matrix.json`（及可选清单 `config/inventories/*.json`）和 `config/profiles/<profile>.json`，审阅 `mathcheck pins` 后执行 `mathcheck approve <profile>` 与 `mathcheck verify <profile>`。
 
-在本目录运行。基础依赖为 GCC（本包用 14.2 验证）、GNU Make、Bash、GNU timeout 和 jq。nlohmann/json 3.11.3 已随源码附带；SHA-256 由 src/sha256.hpp 自带实现并静态链接，发布二进制没有运行时依赖。make release 产出 .build/dist/mathcheck-<版本>-<架构>-linux 及其 .sha256；同一工具链下在不同路径构建得到逐字节相同的产物，mathcheck --version 打印的自哈希与发布哈希一致。
+---
 
-```sh
-make verify PROFILE=local
-make gate PROFILE=local
-make test
-```
+## 许可证
 
-local 运行 Hello 教学模块，也会实际编译 C++ 编解码器并比较 512 个合法报文。完整验证另外需要 PATH 中的 z3、cbmc、rocq 和 rocqchk，Rocq 需要匹配的 Stdlib。在本次运行中使用了 Z3 4.13.3、CBMC 6.11.0 和 Rocq/Stdlib 9.2。
+本项目采用 **GNU Lesser General Public License v3.0 (`LGPL-3.0`)** 授权，完整协议文本见 [LICENSE](LICENSE)。
 
-```sh
-make verify
-make gate
-make test-formal
-```
-
-`verify` 每次重新执行。命令退出 0 表示所选策略的全部义务已获准并取得相应证据。非零时查看打印的原因和 `.build/evidence/run-*/report.json`。单项的 stdout/stderr 在该运行的义务子目录 `run.log` 中。
-
-`gate` 重新校验最近一次运行的策略、命题指纹、声明的输入、工具身份、证据文件和证据类型。上次运行中断时，门禁发现报告尚未发布，会返回失败。不同验证进程通过文件锁串行发布结果。
-
-`refresh` 用于只重做过期义务。只有设置 `MATHCHECK_TOOLCHAIN_LOCK` 指向项目维护的不可变环境标识文件，且旧证据的所有校验均通过时，才复用成功结果。CI 可以把实际容器镜像 digest 写入这个文件。缓存复用保留原观察时间和运行目录。没有环境标识时 refresh 全部重做。驱动器能哈希显式输入和可执行文件，系统库、Rocq 插件及编译器内部组件的完整身份由项目提供的环境标识承担。验证包内的 tools.sha256 记录此次下载的工具包，仅供查阅。
-
-## 七条实际义务
-
-| ID | 命题与验证边界 |
-|---|---|
-| hello.behavior | 通过原始模块入口执行带 HELLO-01 绑定的 Bash 测试，并校验范围、清单完整性、用例 ID 唯一性与判定。 |
-| reducer.frame.model | Z3 对整数索引的抽象数组验证一次完整替换与旁观模块保持。先查前提可满足，再查结论的否定不可满足。 |
-| reducer.frame.cpp | CBMC 直接读取生产头文件。对所有合法目标、不同的旁观者、任意清单字节验证替换规律。4 个模块、每模块 8 位，循环展开 5，并启用展开断言和命名断言可达性检查。 |
-| history.induction | Rocq 对两种状态和事件类型参数化证明。已知初始对应，且每个合法步骤保持对应关系，则任意有限合法历史保持对应。单步精化是定理的显式前提。 |
-| codec.roundtrip.model | Rocq 对列表模型证明两个标记值以及所有小于 256 的自然数载荷均满足解码逆转编码。 |
-| codec.wire.cpp | CBMC 对生产头文件验证所有合法消息的往返、两字节输入的标签识别和一字节输入的拒绝。 |
-| codec.wire.vectors | 实际 C++ 编译器生成的程序检查全部 512 个合法报文的线路字节和往返结果。 |
-
-release 是上述七份证据的合取。它保留每份证据的独立范围。通用的历史归纳定理仍带有前提，当前模板没有宣称任意容量的 C++ 程序精化了 Rocq 模型。局部有界实现结论也不会自动升级为无界实现定理。两个例子的应用头文件使用 CBMC 可解析的 C++ 子集，宿主驱动器使用 C++23。
-
-## 把自己的项目接进来
-
-1. 把真实程序或库作为 subject，把命题签名、harness、形式规格或参考向量按其角色放入项目。参考 `config/tasks/reducer.frame.cpp.json`。每项列出 ID、命题、范围、假设、后端、输入、命令参数及超时。
-2. 在 `contracts` 中列出修改后必须重新批准的文件，例如 CBMC harness、公开定理类型和格式定义。在 `subjects` 中列出可以修改但必须重新验证的文件，例如 C++ 实现或 Rocq 证明。把所有影响结果的间接项目输入也列入；每项验证在独立的暂存目录中运行。
-3. 运行 `make pins` 查看命题指纹。审阅语义差异后，在 `config/profiles/<profile>.json` 登记该义务、指纹和接受的证据类型。修改政策是显式决定。运行验证不会自动批准缩小的范围或替换过的 harness。
-4. 执行 `make verify PROFILE=<profile>`。新后端只需提供 `adapters/<name>.sh` 和原生输入。适配器从暂存目录的 `task.json` 读参数，将原始产物保存在该目录，成功完成检查后写一个单行 `verdict`。驱动器将工具退出异常和超时单独处理。插件脚本、规格和发布策略均是受版本控制的可信项目代码。
-
-无需定义通用的证明语言。签名能用 Rocq 就保留 Rocq，数组规律可以直接写 SMT-LIB，C++ 的内存及机器整数语义可以交给实际实现 harness。命题指纹涵盖任务定义、契约文件和适配器。实际输入指纹另包含生产源码、验证器程序、已声明工具的路径和 SHA-256、声明环境变量值的摘要及可选工具链锁。
-
-## 不同结论的处理
-
-| 结果 | 保存的证据或下一步 |
-|---|---|
-| unsat | 原始查询、前提可满足结果及反例查询的求解结果 |
-| bounded | 指定的断言、机器模型下的属性输出、可达性结果和展开边界 |
-| kernel-checked | 公开命题的签名检查、`Print Assumptions` 输出、编译对象和独立 rocqchk 的成功退出。示例策略要求全局无额外公理；定理参数中写出的前提仍保留。 |
-| tested | 已编译的检查器和向量检查日志 |
-| counterexample | Z3 模型、CBMC 轨迹或原生测试的失败输入 |
-| vacuous / insufficient-bound / unknown | 前提不可满足、需要的断言不可达、展开不足或求解未知，均保持义务开放 |
-| unavailable / timeout / tool-error / open-assumptions | 保留原因或工具日志，并阻止接受该义务 |
-| unapproved | 命题、边界、harness 或适配器已经偏离策略批准的版本 |
-
-`make test-formal` 在临时副本中主动制造陈旧证据、产物丢失、实现错误、不可满足前提、缺失工具、求解未知、超时、未批准的边界调整和 Rocq 的 Admitted，并检查门禁确实拒绝。它还接入一个额外测试后端，验证扩展无需改 C++ 驱动器。
-
-## 交付的实际验证记录
-
-`make archive` 把最近一次运行连同渲染结果封成一份可交付的归档：`.build/archive/example-run/report.json` 及其各义务子目录、`.build/archive/specification.pdf`、`.build/archive/specification-data.json`。它是派生物，随时可由 `make archive` 重建，因此不纳入版本控制。`notes/mutant/` 是手写的变异实验记录：把完整清单替换误改为位或累加后 CBMC 找出的反例。编译、检查与测试流程均不需要 Python。
+第三方随附库 `third_party/nlohmann/json.hpp` 采用 MIT License 授权，见 [third_party/nlohmann/LICENSE.MIT](third_party/nlohmann/LICENSE.MIT)。
