@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <ctime>
 #include <cstdlib>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -25,7 +27,7 @@ namespace fs = std::filesystem;
 using Json = nlohmann::json;
 using std::string;
 using std::runtime_error;
-const fs::path runs = ".build/evidence";
+inline fs::path runs_dir() { return ".build/evidence"; }
 
 string read_file(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -64,7 +66,8 @@ fs::path relative_file(const string& name) {
 
 fs::path executable(const string& name) {
     identifier(name);
-    std::istringstream search(std::getenv("PATH") ? std::getenv("PATH") : "");
+    const char* raw_path = std::getenv("PATH");
+    std::istringstream search(raw_path != nullptr ? raw_path : "");
     string dir;
     while (std::getline(search, dir, ':')) {
         const auto p = fs::absolute(fs::path(dir) / name);
@@ -167,8 +170,8 @@ std::vector<string> list_stems(const fs::path& dir) {
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return names;
     for (const auto& entry : fs::directory_iterator(dir, ec))
-        if (entry.path().extension() == ".json") names.push_back(entry.path().stem().string());
-    std::sort(names.begin(), names.end());
+        if (entry.path().extension() == ".json") names.emplace_back(entry.path().stem().string());
+    std::ranges::sort(names);
     return names;
 }
 
@@ -179,7 +182,7 @@ string format_available(const char* prefix, const std::vector<string>& names) {
         if (i > 0) out += ", ";
         out += names[i];
     }
-    out += ")";
+    out += ')';
     return out;
 }
 
@@ -286,7 +289,7 @@ void validate_requirement(const Json& req) {
 }
 
 string new_run() {
-    string pattern = (runs / "run-XXXXXX").string();
+    string pattern = (runs_dir() / "run-XXXXXX").string();
     if (!mkdtemp(pattern.data())) throw runtime_error("cannot allocate run directory");
     return fs::path(pattern).filename().string();
 }
@@ -311,29 +314,29 @@ std::vector<string> stale_reasons(const Json& old, const Json& job, const Json& 
         reasons.push_back("contract pin changed (run: mathcheck approve " + prof_name + " " +
                           job.at("id").get<string>() + ")");
     if (old.value("pin", string{}) != approved_pin)
-        reasons.push_back("recorded pin differs from approved policy");
+        reasons.emplace_back("recorded pin differs from approved policy");
     if (old.value("outcome", string{}) != req.at("kind").get<string>())
         reasons.push_back("outcome is " + old.value("outcome", string("?")) + ", expected " +
                           req.at("kind").get<string>());
     if (old.value("binding", string{}) != binding)
-        reasons.push_back("requirement binding changed");
+        reasons.emplace_back("requirement binding changed");
 
     if (!old.contains("identity") || !old.at("identity").is_object()) {
-        reasons.push_back("missing identity snapshot");
+        reasons.emplace_back("missing identity snapshot");
         return reasons;
     }
     const Json& old_id = old.at("identity");
     const Json cur_id = identity(job);
     if (old_id.value("task", string{}) != cur_id.value("task", string{}))
-        reasons.push_back("task definition changed");
+        reasons.emplace_back("task definition changed");
     if (old_id.value("driver", string{}) != cur_id.value("driver", string{}))
-        reasons.push_back("mathcheck binary changed");
+        reasons.emplace_back("mathcheck binary changed");
 
     auto file_role = [&](const string& path) -> string {
         const auto& subs = job.at("subjects");
-        if (std::find(subs.begin(), subs.end(), path) != subs.end()) return "subject";
+        if (std::ranges::any_of(subs, [&](const auto& s) { return s == path; })) return "subject";
         const auto& cons = job.at("contracts");
-        if (std::find(cons.begin(), cons.end(), path) != cons.end()) return "contract";
+        if (std::ranges::any_of(cons, [&](const auto& c) { return c == path; })) return "contract";
         return "adapter";
     };
     const Json& old_files = old_id.at("files");
@@ -366,11 +369,11 @@ std::vector<string> stale_reasons(const Json& old, const Json& job, const Json& 
 
     const string origin = old.value("origin", string{});
     if (origin.empty()) {
-        reasons.push_back("missing origin run id");
+        reasons.emplace_back("missing origin run id");
         return reasons;
     }
     identifier(origin);
-    const fs::path dir = runs / origin / job.at("id").get<string>();
+    const fs::path dir = runs_dir() / origin / job.at("id").get<string>();
     if (!fs::is_directory(dir)) {
         reasons.push_back("missing evidence directory: " + dir.string());
         return reasons;
@@ -396,6 +399,7 @@ std::vector<string> stale_reasons(const Json& old, const Json& job, const Json& 
 #include "init.hpp"
 
 int verify(const string& name, const Json& p, bool reuse) {
+    const fs::path runs = runs_dir();
     string id = new_run();
     auto dir = runs / id;
     auto latest = runs / ("latest-" + name);
@@ -408,6 +412,7 @@ int verify(const string& name, const Json& p, bool reuse) {
             prior = saved.at("tasks");
         } catch (const std::exception&) {
             // An interrupted or unreadable attempt has no reusable evidence.
+            prior = Json::object();
         }
     }
     write_file(dir / "pointer", id);
@@ -415,7 +420,7 @@ int verify(const string& name, const Json& p, bool reuse) {
     Json report = {{"schema",1},{"profile",name},{"policy",sha256(p.dump())},{"run",id},
                    {"started_unix",std::time(nullptr)},{"tasks",Json::object()}};
     bool ok = true;
-    for (auto& [key,req] : p.at("requires").items()) {
+    for (const auto& [key,req] : p.at("requires").items()) {
         identifier(key);
         Json evidence;
         try {
@@ -468,7 +473,7 @@ int verify(const string& name, const Json& p, bool reuse) {
         }
         std::cout << (pass ? "OK      " : "BLOCKED ") << key << "  " << evidence.at("outcome")
                   << (evidence.contains("reason") ? "  " + evidence["reason"].get<string>() : "")
-                  << std::endl;
+                  << '\n' << std::flush;
         report["tasks"][key] = std::move(evidence);
     }
     if (p.contains("matrix")) {
@@ -495,6 +500,7 @@ int verify(const string& name, const Json& p, bool reuse) {
 }
 
 int gate(const string& name, const Json& p, bool json_out) {
+    const fs::path runs = runs_dir();
     string run = read_file(runs / ("latest-" + name));
     identifier(run);
     Json report = Json::parse(read_file(runs / run / "report.json"));
@@ -510,13 +516,13 @@ int gate(const string& name, const Json& p, bool json_out) {
             validate_requirement(req);
             const Json job = task(key);
             if (!report.contains("tasks") || !report.at("tasks").contains(key)) {
-                reasons.push_back("missing task record in run " + run);
+                reasons.emplace_back("missing task record in run " + run);
             } else {
                 const Json& old = report.at("tasks").at(key);
                 reasons = stale_reasons(old, job, req, binding_key(p, key), name);
             }
         } catch (const std::exception& e) {
-            reasons.push_back(e.what());
+            reasons.emplace_back(e.what());
         }
         if (!reasons.empty()) {
             ok = false;
@@ -669,6 +675,15 @@ void require_project_root(bool found) {
         throw runtime_error("not in a mathcheck project (no config/profiles found; run 'mathcheck init [dir]' to create one)");
 }
 
+int parse_exit_code(const string& s) {
+    int value = 0;
+    const char* end = s.data() + s.size();
+    const auto [ptr, ec] = std::from_chars(s.data(), end, value);
+    if (ec != std::errc{} || ptr != end)
+        throw runtime_error("invalid exit status: " + s);
+    return value;
+}
+
 int main(int argc, char** argv) try {
     std::vector<string> args;
     args.reserve(static_cast<size_t>(argc > 0 ? argc - 1 : 0));
@@ -818,7 +833,7 @@ int main(int argc, char** argv) try {
         if (args.size() < 2 || args.size() > 3 || args[1].empty() || args[1][0] == '-')
             throw runtime_error("usage: mathcheck report <profile> [exit_status]" + available_profiles_suffix());
         require_project_root(in_project);
-        return publish_report(args[1], args.size() == 3 ? std::atoi(args[2].c_str()) : 0);
+        return publish_report(args[1], args.size() == 3 ? parse_exit_code(args[2]) : 0);
     }
     if (cmd == "trace") {
         if (args.size() < 2 || args.size() > 3 || args[1].empty() || args[1][0] == '-')
@@ -838,6 +853,7 @@ int main(int argc, char** argv) try {
             throw runtime_error("usage: mathcheck gate <profile> [--json]" + available_profiles_suffix());
         require_project_root(in_project);
         auto p = profile(prof);
+        const fs::path runs = runs_dir();
         fs::create_directories(runs);
         int lock = open((runs / "lock").c_str(), O_CREAT | O_RDWR, 0600);
         if (lock < 0 || flock(lock, LOCK_EX) != 0) throw runtime_error("cannot lock evidence store");
@@ -849,6 +865,7 @@ int main(int argc, char** argv) try {
         throw runtime_error("usage: mathcheck " + cmd + " <profile>" + available_profiles_suffix());
     require_project_root(in_project);
     auto p = profile(args[1]);
+    const fs::path runs = runs_dir();
     fs::create_directories(runs);
     int lock = open((runs / "lock").c_str(), O_CREAT | O_RDWR, 0600);
     if (lock < 0 || flock(lock, LOCK_EX) != 0) throw runtime_error("cannot lock evidence store");

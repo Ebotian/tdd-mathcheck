@@ -1,4 +1,7 @@
 CXX ?= g++
+CLANGXX ?= clang++
+CLANG_TIDY ?= clang-tidy
+SHELLCHECK ?= shellcheck
 VERSION ?= 0.1.1
 CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic
 CXXFLAGS += -DMATHCHECK_VERSION='"$(VERSION)"'
@@ -9,7 +12,7 @@ BIN := .build/mathcheck
 PROFILE ?= release
 PREFIX ?= /usr/local
 .DEFAULT_GOAL := all
-.PHONY: all build verify refresh gate pins test test-formal test-all test-tag doc dev
+.PHONY: all build verify refresh gate pins lint test-san test test-formal test-all test-tag doc dev
 TEMPLATE_INPUTS := tools/embed_template.sh \
 	template/.gitignore template/Makefile template/lefthook.yml \
 	App.typ config/lib.typ config/matrix.json template/config/retired.jsonl \
@@ -25,7 +28,17 @@ build: $(BIN)
 	@bash tools/embed_template.sh $@
 $(BIN): src/main.cpp $(wildcard src/*.hpp) .build/embedded_template.hpp third_party/nlohmann/json.hpp Makefile
 	@mkdir -p .build
-	$(CXX) -Ithird_party -I.build $(CPPFLAGS) $(CXXFLAGS) $(REPRO) $< -o $@ $(LDFLAGS) $(STATIC)
+	$(CXX) -isystem third_party -I.build $(CPPFLAGS) $(CXXFLAGS) $(REPRO) $< -o $@ $(LDFLAGS) $(STATIC)
+lint: .build/embedded_template.hpp
+	$(CLANG_TIDY) src/main.cpp -- -std=c++23 -isystem third_party -I.build -DMATHCHECK_VERSION='"$(VERSION)"'
+	$(CXX) -fsyntax-only -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp
+	@if command -v $(CLANGXX) >/dev/null 2>&1; then $(CLANGXX) -fsyntax-only -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp; fi
+	$(SHELLCHECK) -x tools/*.sh tests/*.sh config/adapters/*.sh config/adapters/*.probe .agents/hooks/stop.sh src/hello/hello.test.sh
+	$(SHELLCHECK) -s sh src/hello/hello.sh
+test-san: .build/embedded_template.hpp
+	@mkdir -p .build
+	$(CXX) -I.build -isystem third_party -std=c++23 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DMATHCHECK_VERSION='"$(VERSION)"' src/main.cpp -o .build/mathcheck-san
+	@.build/mathcheck-san --selftest
 verify refresh: build
 	@status=0; $(BIN) $@ "$(PROFILE)" || status=$$?; $(BIN) report "$(PROFILE)" "$$status" || exit 2; exit $$status
 gate: build

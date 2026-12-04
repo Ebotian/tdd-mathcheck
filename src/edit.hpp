@@ -25,19 +25,19 @@ int approve(const string& name, const std::set<string>& only) {
     if (!fs::exists(file)) throw runtime_error("unknown profile '" + name + "'" + available_profiles_suffix());
     Json p = Json::parse(read_file(file));
     std::vector<string> changed;
-    for (auto& [key, req] : p.at("requires").items()) {
+    for (const auto& [key, req] : p.at("requires").items()) {
         if (!only.empty() && !only.contains(key)) continue;
         const string want = contract_pin(task(key));
         if (req.value("pin", string{}) != want) {
-            req["pin"] = want;
-            changed.push_back(key);
+            p["requires"][key]["pin"] = want;
+            changed.emplace_back(key);
         }
     }
     if (p.contains("matrix") && only.empty()) {
         const string want = bundle_pin(p.at("matrix"));
         if (p.at("matrix").value("sha256", string{}) != want) {
             p["matrix"]["sha256"] = want;
-            changed.push_back("matrix");
+            changed.emplace_back("matrix");
         }
     }
     if (changed.empty()) {
@@ -97,14 +97,25 @@ int retire(const string& id) {
     Json rows = Json::array(), kept = Json::array();
     bool found = false;
     for (const auto& row : matrix.at("requirements")) {
-        if (row.at("id") == id) { rows = row; found = true; }
-        else kept.push_back(row);
+        if (row.at("id") == id) {
+            rows = row;
+            found = true;
+        } else {
+            kept.push_back(row);
+        }
     }
     if (!found) throw runtime_error("no such requirement: " + id);
     for (const auto& [col, decl] : matrix.at("columns").items()) {
         if (decl.contains("requirements")) {
-            for (const auto& r : decl.at("requirements"))
-                if (r == id) throw runtime_error(col + " still binds " + id + "; unbind it first");
+            for (const auto& r : decl.at("requirements")) {
+                if (r == id) {
+                    string msg = col;
+                    msg += " still binds ";
+                    msg += id;
+                    msg += "; unbind it first";
+                    throw runtime_error(msg);
+                }
+            }
         }
         if (decl.contains("inventory")) {
             const fs::path inv_path = relative_file(decl.at("inventory").get<string>());
@@ -113,8 +124,15 @@ int retire(const string& id) {
                 if (inv.contains("cases") && inv.at("cases").is_array()) {
                     for (const auto& item : inv.at("cases")) {
                         if (item.contains("requirements") && item.at("requirements").is_array()) {
-                            for (const auto& r : item.at("requirements"))
-                                if (r == id) throw runtime_error(col + " inventory still binds " + id + "; unbind it first");
+                            for (const auto& r : item.at("requirements")) {
+                                if (r == id) {
+                                    string msg = col;
+                                    msg += " inventory still binds ";
+                                    msg += id;
+                                    msg += "; unbind it first";
+                                    throw runtime_error(msg);
+                                }
+                            }
                         }
                     }
                 }

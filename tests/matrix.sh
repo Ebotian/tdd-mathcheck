@@ -23,7 +23,8 @@ check() {
     local filter=$1 want=$2 row1=$3 row2=$4 rc=0
     jq "$filter" <<< "$base" > observations.json
     "$bin" verify matrix > check.log 2>&1 || rc=$?
-    local file=".build/evidence/$(cat .build/evidence/latest-matrix)/report.json"
+    local file
+    file=".build/evidence/$(cat .build/evidence/latest-matrix)/report.json"
     [[ ($want == tested && $rc == 0) || ($want != tested && $rc != 0) ]]
     if ! jq -e --arg w "$want" --arg a "$row1" --arg b "$row2" '
        .tasks["hello.behavior"].outcome==$w and

@@ -71,7 +71,7 @@ int selftest() {
             if (mutate) mutate();
             if (repin_after) repin();
             seen = messages(run_checks(mod).problems);
-            ok = needle.empty() ? seen.empty() : seen.find(needle) != string::npos;
+            ok = needle.empty() ? seen.empty() : seen.contains(needle);
         } catch (const std::exception& e) {
             seen = string("exception: ") + e.what();
             ok = false;
@@ -130,10 +130,10 @@ int selftest() {
     }, false, "bad task identity");
     run("both live and retired", [] {
         put("config/retired.jsonl",
-            "{\"id\":\"R-1\",\"title\":\"one\",\"retired_after\":\"" + string(64, '0') + "\"}\n");
+            R"({"id":"R-1","title":"one","retired_after":")" + string(64, '0') + "\"}\n");
     }, true, "both live and retired");
     run("duplicate tombstone", [] {
-        const string line = "{\"id\":\"R-OLD\",\"title\":\"old\",\"retired_after\":\"" + string(64, '0') + "\"}\n";
+        const string line = R"({"id":"R-OLD","title":"old","retired_after":")" + string(64, '0') + "\"}\n";
         put("config/retired.jsonl", line + line);
     }, true, "duplicate tombstone");
     run("inventory scope mismatch", [] {
@@ -141,7 +141,7 @@ int selftest() {
     }, true, "inventory scope mismatch");
     run("inventory binds retired requirement", [] {
         put("config/retired.jsonl",
-            "{\"id\":\"R-OLD\",\"title\":\"old\",\"retired_after\":\"" + string(64, '0') + "\"}\n");
+            R"({"id":"R-OLD","title":"old","retired_after":")" + string(64, '0') + "\"}\n");
         put("inv.json", R"({"scope":"m","cases":[{"id":"c1","requirements":["R-OLD"]}]})");
     }, true, "binds retired requirement");
     run("inventory binds unknown requirement", [] {

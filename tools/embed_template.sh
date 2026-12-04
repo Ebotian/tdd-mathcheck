@@ -33,9 +33,11 @@ emit_entry() {
         echo "embed_template: sentinel collision in $src" >&2
         exit 1
     fi
-    printf '    {"%s", R"__SPECFLOW__(' "$dst" >> "$tmp"
-    cat "$src" >> "$tmp"
-    printf ')__SPECFLOW__", %s},\n' "$exec_flag" >> "$tmp"
+    {
+        printf '    {"%s", R"__SPECFLOW__(' "$dst"
+        cat "$src"
+        printf ')__SPECFLOW__", %s},\n' "$exec_flag"
+    } >> "$tmp"
 }
 
 emit_entry ".gitignore" "template/.gitignore" "false"

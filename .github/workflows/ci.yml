@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain and linters
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-14 g++-14 clang clang-tidy shellcheck jq
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 --slave /usr/bin/g++ g++ /usr/bin/g++-14
+      - name: Run static checks (clang-tidy, g++/clang++ -Werror, shellcheck)
+        run: make lint
+
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-14 g++-14 jq
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 --slave /usr/bin/g++ g++ /usr/bin/g++-14
+      - name: Build and verify
+        run: |
+          make build
+          make selftest
+          make check
+          make
+          make test
+          make test-san
+      - name: Check byte-for-byte reproducibility
+        run: |
+          r1=$(mktemp -d)
+          r2=$(mktemp -d)
+          cp -a Makefile src config template tools third_party App.typ "$r1/"
+          cp -a Makefile src config template tools third_party App.typ "$r2/"
+          make -s -C "$r1" build
+          make -s -C "$r2" build
+          cmp -s "$r1/.build/mathcheck" "$r2/.build/mathcheck"
+          rm -rf "$r1" "$r2"

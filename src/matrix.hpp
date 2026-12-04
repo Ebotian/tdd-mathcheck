@@ -57,7 +57,12 @@ Json trace_matrix(const Json& policy, const Json& observations) {
         const bool accepted_here = observed.value("accepted_at_run", false);
         Json edges = Json::array();
         auto link = [&](const string& row, const string& case_id, const string& state) {
-            if (!rows.contains(row)) throw runtime_error(col + ": unknown requirement " + row);
+            if (!rows.contains(row)) {
+                string msg = col;
+                msg += ": unknown requirement ";
+                msg += row;
+                throw runtime_error(msg);
+            }
             Json edge = {{"requirement",row},{"task",col},{"state",state}};
             if (!case_id.empty()) edge["case"] = case_id;
             edges.push_back(edge);
@@ -79,8 +84,12 @@ Json trace_matrix(const Json& policy, const Json& observations) {
             for (const auto& item : inventory.at("cases")) {
                 const string id = item.at("id").get<string>();
                 auto bindings = distinct_names(item.at("requirements"));
-                if (id.empty() || !seen.insert(id).second || bindings.empty())
-                    throw runtime_error(col + ": duplicate, empty or unbound case " + id);
+                if (id.empty() || !seen.insert(id).second || bindings.empty()) {
+                    string msg = col;
+                    msg += ": duplicate, empty or unbound case ";
+                    msg += id;
+                    throw runtime_error(msg);
+                }
                 string state = outcome;
                 if (verdicts.contains(id)) {
                     const auto& v = verdicts.at(id);
@@ -105,7 +114,7 @@ Json trace_matrix(const Json& policy, const Json& observations) {
         columns[col]={{"active",active},{"outcome",outcome},{"scope",job.at("scope")},
                       {"method",job.at("backend")},{"edges",std::move(edges)}};
     }
-    for (auto& [id,row] : rows.items()) {
+    for (const auto& [id,row] : rows.items()) {
         const auto& edges = row.at("edges");
         auto count = [&](const string& state) {
             return std::ranges::count_if(edges,[&](const Json& e){ return e.at("state")==state; });
@@ -138,7 +147,9 @@ string binding_key(const Json& policy, const string& id) {
             auto ids = distinct_names(item.at("requirements"));
             linked.insert(ids.begin(),ids.end());
         }
-    } else linked = distinct_names(col.at("requirements"));
+    } else {
+        linked = distinct_names(col.at("requirements"));
+    }
     Json semantics = {{"column",col},{"rows",Json::object()}};
     for (const auto& row : catalog.at("requirements")) {
         string key = row.at("id").get<string>();

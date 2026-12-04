@@ -107,6 +107,8 @@ make doc        # 执行 verify + report 并编译 .build/specification.pdf
 
 ```sh
 make                    # 构建 .build/mathcheck 并验证 local 策略（hello.behavior + codec.wire.vectors）
+make lint               # 运行 clang-tidy、g++/clang++ -Werror 与 shellcheck 静态检查
+make test-san           # 使用 ASan + UBSan 运行内置自检
 make check STRICT=1     # 五模块静态自洽性与全量能力检查
 make selftest           # 运行内置 17 项自检
 make test               # 运行原生回归测试（tests/regression.sh）与双向矩阵测试（tests/matrix.sh）

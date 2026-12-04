@@ -2,11 +2,21 @@
 // Never writes evidence, never judges truth.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <iterator>
 #include <ranges>
+#include <string_view>
 #include <utility>
+
+template <typename... Args>
+inline string cat_str(Args&&... args) {
+    string out;
+    (out.append(std::forward<Args>(args)), ...);
+    return out;
+}
 
 struct Problem {
     string module;
@@ -69,9 +79,9 @@ inline string trim_newlines(string s) {
 inline int run_capture(const string& command, string& out) {
     FILE* pipe = popen((command + " 2>/dev/null").c_str(), "r");
     if (!pipe) return -1;
-    char buf[4096];
+    std::array<char, 4096> buf{};
     out.clear();
-    while (std::fgets(buf, sizeof buf, pipe)) out += buf;
+    while (std::fgets(buf.data(), static_cast<int>(buf.size()), pipe)) out += buf.data();
     const int status = pclose(pipe);
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
@@ -96,10 +106,8 @@ inline string join_set(const std::set<string>& values) {
 }
 
 inline bool is_hex64(const string& s) {
-    if (s.size() != 64) return false;
-    for (unsigned char c : s)
-        if (!std::isxdigit(c)) return false;
-    return true;
+    return s.size() == 64 &&
+           std::ranges::all_of(s, [](unsigned char c) { return std::isxdigit(c) != 0; });
 }
 
 inline Probe run_probe(const fs::path& script, unsigned seconds) {
@@ -134,7 +142,7 @@ inline std::map<string, Json> collect_policies() {
     std::vector<fs::path> paths;
     for (const auto& entry : fs::directory_iterator("config/profiles"))
         if (entry.path().extension() == ".json") paths.push_back(entry.path());
-    std::sort(paths.begin(), paths.end());
+    std::ranges::sort(paths);
     for (const auto& p : paths) {
         const string name = p.stem().string();
         try {
@@ -217,6 +225,7 @@ inline void prepare_context(CheckContext& ctx) {
                 if (entry.is_object() && entry.contains("id") && entry.at("id").is_string())
                     ctx.retired_ids.insert(entry.at("id").get<string>());
             } catch (const std::exception&) {
+                continue;
             }
         }
     }
@@ -225,7 +234,7 @@ inline void prepare_context(CheckContext& ctx) {
         std::vector<fs::path> task_paths;
         for (const auto& entry : fs::directory_iterator("config/tasks"))
             if (entry.path().extension() == ".json") task_paths.push_back(entry.path());
-        std::sort(task_paths.begin(), task_paths.end());
+        std::ranges::sort(task_paths);
         for (const auto& path : task_paths) {
             const string key = path.stem().string();
             try {
@@ -312,6 +321,7 @@ inline void compute_head_drift(CheckReport& rep, const string& repo_prefix, cons
                             }
                         }
                     } catch (const std::exception&) {
+                        continue;
                     }
                 }
             }
@@ -351,6 +361,7 @@ inline void compute_head_drift(CheckReport& rep, const string& repo_prefix, cons
                     rep.notices.push_back({"registry", path, "drift vs HEAD: removed task " + k});
             }
         } catch (const std::exception&) {
+            continue;
         }
     }
 }
@@ -430,7 +441,7 @@ inline void check_registry(CheckReport& rep) {
     }
 
     std::set<string> both;
-    std::set_intersection(live.begin(), live.end(), gone.begin(), gone.end(), std::inserter(both, both.end()));
+    std::ranges::set_intersection(live, gone, std::inserter(both, both.end()));
     if (!both.empty()) {
         rep.problems.push_back({"registry", ctx.catalog_file, "both live and retired: " + join_set(both),
                                 "remove retired ID from live catalog or create a new ID"});
@@ -445,8 +456,7 @@ inline void check_registry(CheckReport& rep) {
             string prev_retired;
             if (!ctx.retired_file.empty()) git_show_head(repo_prefix, ctx.retired_file, prev_retired);
 
-            if (cur_retired.size() < prev_retired.size() ||
-                cur_retired.compare(0, prev_retired.size(), prev_retired) != 0) {
+            if (!cur_retired.starts_with(prev_retired)) {
                 rep.problems.push_back({"registry", ctx.retired_file,
                                         "approved tombstones were edited, reordered or removed",
                                         "restore existing lines of " + ctx.retired_file + " from HEAD"});
@@ -467,8 +477,7 @@ inline void check_registry(CheckReport& rep) {
                 std::set<string> now = live;
                 now.insert(gone.begin(), gone.end());
                 std::set<string> lost;
-                std::set_difference(before.begin(), before.end(), now.begin(), now.end(),
-                                    std::inserter(lost, lost.end()));
+                std::ranges::set_difference(before, now, std::inserter(lost, lost.end()));
                 if (!lost.empty()) {
                     rep.problems.push_back({"registry", ctx.catalog_file,
                                             "requirement id vanished without retirement: " + join_set(lost),
@@ -513,12 +522,12 @@ inline void validate_inventory_static(CheckReport& rep, const string& where, con
                 for (const auto& req_id : reqs) {
                     if (ctx.retired_ids.contains(req_id)) {
                         rep.problems.push_back({"tasks", inv_path,
-                                                "case " + cid + " binds retired requirement " + req_id,
+                                                cat_str("case ", cid, " binds retired requirement ", req_id),
                                                 "remove binding or replace with an active requirement"});
                     } else if (!ctx.live_ids.contains(req_id)) {
                         rep.problems.push_back({"tasks", inv_path,
-                                                "case " + cid + " binds unknown requirement " + req_id,
-                                                "add requirement with: mathcheck require add " + req_id + " <title>"});
+                                                cat_str("case ", cid, " binds unknown requirement ", req_id),
+                                                cat_str("add requirement with: mathcheck require add ", req_id, " <title>")});
                     }
                 }
             }
@@ -559,7 +568,7 @@ inline void check_tasks(CheckReport& rep) {
             if (params.contains("claim")) {
                 const string claim = params.at("claim").get<string>();
                 const fs::path as_path(claim);
-                const bool path_like = claim.find('/') != string::npos || as_path.has_extension();
+                const bool path_like = claim.contains('/') || as_path.has_extension();
                 fs::path resolved = as_path;
                 if (!path_like && params.contains("dir"))
                     resolved = fs::path(params.at("dir").get<string>()) / (claim + ".v");
@@ -579,9 +588,9 @@ inline void check_tasks(CheckReport& rep) {
                 } else {
                     const string inv_path = params.at("inventory").get<string>();
                     const auto& contracts = job.at("contracts");
-                    if (std::find(contracts.begin(), contracts.end(), inv_path) == contracts.end()) {
+                    if (!std::ranges::any_of(contracts, [&](const auto& c) { return c == inv_path; })) {
                         rep.problems.push_back({"tasks", where, "inventory must be an approved contract",
-                                                "add " + inv_path + " to contracts in " + where});
+                                                cat_str("add ", inv_path, " to contracts in ", where)});
                     }
                     if (fs::exists(inv_path)) validate_inventory_static(rep, where, job, inv_path);
                 }
@@ -611,7 +620,7 @@ inline void check_policies(CheckReport& rep) {
                 }
                 const string inventory = decl.at("inventory").get<string>();
                 const auto& contracts = job.at("contracts");
-                if (std::find(contracts.begin(), contracts.end(), inventory) == contracts.end())
+                if (!std::ranges::any_of(contracts, [&](const auto& c) { return c == inventory; }))
                     rep.problems.push_back({"policies", where, col + ": inventory must be an approved contract", ""});
                 if (!job.at("params").contains("inventory") || job.at("params").at("inventory") != inventory)
                     rep.problems.push_back({"policies", where, col + ": params.inventory must name the same file", ""});
@@ -626,9 +635,9 @@ inline void check_policies(CheckReport& rep) {
                         rep.problems.push_back({"policies", where, col + ": empty bindings", ""});
                     for (const auto& req_id : bindings) {
                         if (ctx.retired_ids.contains(req_id))
-                            rep.problems.push_back({"policies", where, col + " binds retired requirement " + req_id, ""});
+                            rep.problems.push_back({"policies", where, cat_str(col, " binds retired requirement ", req_id), ""});
                         else if (!ctx.live_ids.contains(req_id))
-                            rep.problems.push_back({"policies", where, col + " binds unknown requirement " + req_id, ""});
+                            rep.problems.push_back({"policies", where, cat_str(col, " binds unknown requirement ", req_id), ""});
                     }
                 } catch (const std::exception& e) {
                     rep.problems.push_back({"policies", where, e.what(), ""});
@@ -649,7 +658,7 @@ inline void check_policies(CheckReport& rep) {
             rep.problems.push_back({"policies", where, "requires is empty", ""});
 
         for (const auto& [key, req] : p.at("requires").items()) {
-            const string at = where + " → " + key;
+            const string at = cat_str(where, " → ", key);
             if (!fs::exists(fs::path("config/tasks") / (key + ".json"))) {
                 rep.problems.push_back({"policies", at, "no task file", ""});
                 continue;
@@ -666,7 +675,7 @@ inline void check_policies(CheckReport& rep) {
                 const string approved = req.value("pin", string{});
                 if (approved != pin) {
                     rep.problems.push_back({"policies", at, "pin changed (run mathcheck approve " + name + ")",
-                                            "mathcheck approve " + name + " " + key});
+                                            cat_str("mathcheck approve ", name, " ", key)});
                 }
             } catch (const std::exception& e) {
                 rep.problems.push_back({"policies", at, string("cannot pin: ") + e.what(), ""});

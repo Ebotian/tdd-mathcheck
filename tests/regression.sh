@@ -20,7 +20,8 @@ expect_outcome() {
     local profile=$1 key=$2 expected=$3 actual
     actual=$(outcome "$profile" "$key")
     if [[ "$actual" != "$expected" ]]; then
-        local log="$PWD/$(run_dir "$profile")/$key/run.log"
+        local log
+        log="$PWD/$(run_dir "$profile")/$key/run.log"
         printf 'Expected %s, observed %s for %s. Log: %s\n' "$expected" "$actual" "$key" "$log" >&2
         [[ ! -f "$log" ]] || tail -n 12 "$log" >&2
         return 1

@@ -1,12 +1,12 @@
 // Projections of one evidence run: the document view and the query surface.
 
 string iso_time(long long unix_seconds) {
-    std::time_t stamp = static_cast<std::time_t>(unix_seconds);
+    auto stamp = static_cast<std::time_t>(unix_seconds);
     std::tm parts{};
     gmtime_r(&stamp, &parts);
-    char buffer[32];
-    std::strftime(buffer, sizeof buffer, "%Y-%m-%dT%H:%M:%SZ", &parts);
-    return buffer;
+    std::array<char, 32> buffer{};
+    std::strftime(buffer.data(), buffer.size(), "%Y-%m-%dT%H:%M:%SZ", &parts);
+    return buffer.data();
 }
 
 Json report_view(const Json& run, const string& profile, int status) {
