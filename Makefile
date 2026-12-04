@@ -1,5 +1,5 @@
 CXX ?= g++
-VERSION ?= 0.1.0
+VERSION ?= 0.1.1
 CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic
 CXXFLAGS += -DMATHCHECK_VERSION='"$(VERSION)"'
 STATIC ?= -static

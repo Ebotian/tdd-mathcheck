@@ -8,12 +8,12 @@
 
 ## 快速开始（单文件二进制开箱即用）
 
-从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `mathcheck-0.1.0-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
+从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `mathcheck-0.1.1-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
 
 ```sh
-chmod +x mathcheck-0.1.0-x86_64-linux
-./mathcheck-0.1.0-x86_64-linux --version
-./mathcheck-0.1.0-x86_64-linux init my-project
+chmod +x mathcheck-0.1.1-x86_64-linux
+./mathcheck-0.1.1-x86_64-linux --version
+./mathcheck-0.1.1-x86_64-linux init my-project
 cd my-project
 ```
 
@@ -44,7 +44,7 @@ make doc        # 执行 verify + report 并编译 .build/specification.pdf
 
 ## `mathcheck` CLI 参考
 
-`mathcheck --help`（与 `init`）在任意目录均可运行，无需处于项目根目录。
+`mathcheck` 无参运行或传入 `-h`/`--help` 会直接打印帮助；`--selftest`、`--version`、`help` 与 `init` 在任意目录均可运行，项目子命令支持 `-C <dir>` 并会自动向上查找最近的项目根目录。
 
 | 命令 | 作用 |
 |---|---|

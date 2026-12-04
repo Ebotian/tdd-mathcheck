@@ -20,8 +20,9 @@ Json first_profile_with_matrix(string& name) {
 }
 
 int approve(const string& name, const std::set<string>& only) {
+    identifier(name);
     const fs::path file = fs::path("config/profiles") / (name + ".json");
-    if (!fs::exists(file)) throw runtime_error("no such profile: " + name);
+    if (!fs::exists(file)) throw runtime_error("unknown profile '" + name + "'" + available_profiles_suffix());
     Json p = Json::parse(read_file(file));
     std::vector<string> changed;
     for (auto& [key, req] : p.at("requires").items()) {
@@ -49,6 +50,9 @@ int approve(const string& name, const std::set<string>& only) {
 }
 
 int draft(const string& key) {
+    identifier(key);
+    if (!fs::exists(fs::path("config/tasks") / (key + ".json")))
+        throw runtime_error("unknown task '" + key + "'" + available_tasks_suffix());
     const Json job = task(key);
     if (job.at("backend") != "cases") throw runtime_error(key + ": only the cases backend has a draftable inventory");
     const fs::path inventory = relative_file(job.at("params").at("inventory").get<string>());

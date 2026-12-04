@@ -162,9 +162,41 @@ int execute(const fs::path& stage, const fs::path& script, unsigned seconds) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
+std::vector<string> list_stems(const fs::path& dir) {
+    std::vector<string> names;
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return names;
+    for (const auto& entry : fs::directory_iterator(dir, ec))
+        if (entry.path().extension() == ".json") names.push_back(entry.path().stem().string());
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+string format_available(const char* prefix, const std::vector<string>& names) {
+    if (names.empty()) return {};
+    string out = prefix;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += names[i];
+    }
+    out += ")";
+    return out;
+}
+
+string available_profiles_suffix() {
+    return format_available(" (available profiles: ", list_stems("config/profiles"));
+}
+
+string available_tasks_suffix() {
+    return format_available(" (available tasks: ", list_stems("config/tasks"));
+}
+
 Json profile(const string& name) {
     identifier(name);
-    Json p = Json::parse(read_file(fs::path("config/profiles") / (name + ".json")));
+    const fs::path file = fs::path("config/profiles") / (name + ".json");
+    if (!fs::exists(file))
+        throw runtime_error("unknown profile '" + name + "'" + available_profiles_suffix());
+    Json p = Json::parse(read_file(file));
     if (p.at("schema") != 1 || !p.at("requires").is_object() || p.at("requires").empty())
         throw runtime_error("policy must require at least one task");
     return p;
@@ -539,43 +571,161 @@ void print_help() {
     std::cout <<
         "mathcheck " MATHCHECK_VERSION " - spec-flow contract and evidence driver\n\n"
         "Usage:\n"
-        "  mathcheck init [DIR] [--bin|--no-bin]\n"
-        "      Create a starter project root (Makefile, App.typ, config/, src/, optional ./bin/mathcheck).\n"
-        "  mathcheck check [MODULE] [--strict] [--json]\n"
-        "      Static coherence, registry, task, policy, and capability checks.\n"
-        "      Modules: version | registry | tasks | policies | capability\n"
-        "  mathcheck verify PROFILE        Execute tasks and record sealed evidence\n"
-        "  mathcheck refresh PROFILE       Re-execute only stale tasks (requires MATHCHECK_TOOLCHAIN_LOCK)\n"
-        "  mathcheck gate PROFILE [--json] Verify latest run evidence still matches current files\n"
-        "  mathcheck report PROFILE [RC]   Write .build/merged.json from latest run\n"
-        "  mathcheck trace PROFILE [ID]    Inspect evidence edges for a requirement or task\n"
-        "  mathcheck pins                  Print current contract fingerprints for all tasks\n"
-        "  mathcheck approve PROFILE [TASK...]  Approve current task and matrix fingerprints\n"
-        "  mathcheck draft TASK            Draft config/inventories/<module>.json from a cases run\n"
-        "  mathcheck require add ID TITLE [TASK...]  Add a requirement to config/matrix.json\n"
-        "  mathcheck retire ID             Retire an unbound requirement into config/retired.jsonl\n"
-        "  mathcheck --selftest            Run embedded coherence self-tests\n"
-        "  mathcheck --version | -V        Print version and driver SHA-256\n"
-        "  mathcheck --help | -h           Show this help\n\n"
+        "  mathcheck [-C DIR] <command> [args...]\n\n"
+        "Project setup & standalone commands (run anywhere):\n"
+        "  init [DIR] [--bin|--no-bin]  Create a starter project root (Makefile, App.typ, config/, src/)\n"
+        "  --selftest                   Run embedded coherence self-tests\n"
+        "  --version | -V               Print version and driver SHA-256\n"
+        "  --help | -h | help [CMD]     Show general or command-specific help\n\n"
+        "Project commands (auto-locate nearest project root):\n"
+        "  check [MODULE] [--strict] [--json]\n"
+        "                               Static checks (version | registry | tasks | policies | capability)\n"
+        "  verify PROFILE               Execute tasks and record sealed evidence\n"
+        "  refresh PROFILE              Re-execute only stale tasks (requires MATHCHECK_TOOLCHAIN_LOCK)\n"
+        "  gate PROFILE [--json]        Verify latest run evidence still matches current files\n"
+        "  report PROFILE [RC]          Write .build/merged.json from latest run\n"
+        "  trace PROFILE [ID]           Inspect evidence edges for a requirement or task\n"
+        "  pins [TASK...]               Print current contract fingerprints\n"
+        "  approve PROFILE [TASK...]    Approve current task and matrix fingerprints\n"
+        "  draft TASK                   Draft config/inventories/<module>.json from a cases run\n"
+        "  require add ID TITLE [TASK...]  Add a requirement to config/matrix.json\n"
+        "  retire ID                    Retire an unbound requirement into config/retired.jsonl\n\n"
+        "Global options:\n"
+        "  -C, --directory DIR          Change directory before running command\n\n"
         "Exit codes: 0 = ok/passed, 1 = check/gate blocked, 2 = usage/configuration error\n";
 }
 
+void print_command_help(const string& cmd) {
+    if (cmd.empty()) { print_help(); return; }
+    if (cmd == "init") {
+        std::cout << "Usage: mathcheck init [DIR] [--bin|--no-bin]\n\n"
+                     "Create a starter project root in DIR (default: '.').\n"
+                     "  --bin     Always bundle ./bin/mathcheck\n"
+                     "  --no-bin  Do not bundle ./bin/mathcheck\n";
+    } else if (cmd == "check") {
+        std::cout << "Usage: mathcheck check [MODULE] [--strict] [--json]\n\n"
+                     "Run static coherence, registry, task, policy, and capability checks.\n"
+                     "  Modules: version | registry | tasks | policies | capability\n"
+                     "  --strict  Fail on incomplete capability or unreferenced tasks\n"
+                     "  --json    Emit structured JSON report\n";
+    } else if (cmd == "verify") {
+        std::cout << "Usage: mathcheck verify PROFILE\n\n"
+                     "Execute all tasks required by PROFILE, seal evidence read-only, and run gate.\n";
+    } else if (cmd == "refresh") {
+        std::cout << "Usage: mathcheck refresh PROFILE\n\n"
+                     "Re-execute only stale tasks; reuses prior evidence when MATHCHECK_TOOLCHAIN_LOCK is set.\n";
+    } else if (cmd == "gate") {
+        std::cout << "Usage: mathcheck gate PROFILE [--json]\n\n"
+                     "Verify latest run evidence for PROFILE still matches current files and policy.\n";
+    } else if (cmd == "report") {
+        std::cout << "Usage: mathcheck report PROFILE [EXIT_STATUS]\n\n"
+                     "Project latest run report for PROFILE into .build/merged.json.\n";
+    } else if (cmd == "trace") {
+        std::cout << "Usage: mathcheck trace PROFILE [ID]\n\n"
+                     "Inspect requirement or task evidence edges from latest PROFILE run.\n";
+    } else if (cmd == "pins") {
+        std::cout << "Usage: mathcheck pins [TASK...]\n\n"
+                     "Print current contract SHA-256 fingerprints for all or selected tasks.\n";
+    } else if (cmd == "approve") {
+        std::cout << "Usage: mathcheck approve PROFILE [TASK...]\n\n"
+                     "Update approved task pins (and matrix.sha256 when no TASK filter is given) in PROFILE.\n";
+    } else if (cmd == "draft") {
+        std::cout << "Usage: mathcheck draft TASK\n\n"
+                     "Run a cases task and write the observed case inventory into config/inventories/.\n";
+    } else if (cmd == "require") {
+        std::cout << "Usage: mathcheck require add ID TITLE [TASK...]\n\n"
+                     "Add requirement ID with TITLE to config/matrix.json and bind non-cases TASK columns.\n";
+    } else if (cmd == "retire") {
+        std::cout << "Usage: mathcheck retire ID\n\n"
+                     "Move an unbound requirement ID into config/retired.jsonl tombstone registry.\n";
+    } else if (cmd == "selftest" || cmd == "--selftest") {
+        std::cout << "Usage: mathcheck --selftest\n\n"
+                     "Run embedded coherence self-tests in an isolated temporary directory.\n";
+    } else {
+        throw runtime_error("unknown command '" + cmd + "' (run 'mathcheck --help' for usage)");
+    }
+}
+
+bool locate_project_root() {
+    std::error_code ec;
+    fs::path cur = fs::current_path(ec);
+    if (ec) return false;
+    while (!cur.empty()) {
+        if (fs::is_directory(cur / "config", ec) && fs::is_directory(cur / "config/profiles", ec)) {
+            fs::current_path(cur, ec);
+            return !ec;
+        }
+        if (fs::exists(cur / "mathcheck.json", ec) || fs::is_directory(cur / "config", ec))
+            return false;
+        const fs::path parent = cur.parent_path();
+        if (parent == cur) break;
+        cur = parent;
+    }
+    return false;
+}
+
+void require_project_root(bool found) {
+    if (!found)
+        throw runtime_error("not in a mathcheck project (no config/profiles found; run 'mathcheck init [dir]' to create one)");
+}
+
 int main(int argc, char** argv) try {
-    if (argc == 2 && (string(argv[1]) == "--version" || string(argv[1]) == "-V")) {
+    std::vector<string> args;
+    args.reserve(static_cast<size_t>(argc > 0 ? argc - 1 : 0));
+    for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+
+    size_t pos = 0;
+    while (pos < args.size()) {
+        const string& a = args[pos];
+        if (a == "-C" || a == "--directory") {
+            if (pos + 1 >= args.size())
+                throw runtime_error("option " + a + " requires a directory");
+            fs::current_path(args[pos + 1]);
+            pos += 2;
+        } else if (a.starts_with("--directory=")) {
+            const string dir = a.substr(12);
+            if (dir.empty()) throw runtime_error("option --directory requires a directory");
+            fs::current_path(dir);
+            pos += 1;
+        } else {
+            break;
+        }
+    }
+    args.erase(args.begin(), args.begin() + static_cast<std::ptrdiff_t>(pos));
+
+    if (args.empty()) {
+        print_help();
+        return 0;
+    }
+
+    const string& cmd = args[0];
+    if (cmd == "--version" || cmd == "-V" || cmd == "version") {
+        if (args.size() != 1) throw runtime_error("usage: mathcheck --version");
         std::cout << "mathcheck " MATHCHECK_VERSION << '\n'
                   << "driver sha256 " << sha256(read_file("/proc/self/exe")) << '\n';
         return 0;
     }
-    if (argc == 2 && (string(argv[1]) == "--help" || string(argv[1]) == "-h" || string(argv[1]) == "help")) {
-        print_help();
+    if (cmd == "--help" || cmd == "-h" || cmd == "help") {
+        if (args.size() > 2) throw runtime_error("usage: mathcheck help [command]");
+        print_command_help(args.size() == 2 ? args[1] : string{});
         return 0;
     }
-    if (argc >= 2 && string(argv[1]) == "init") {
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--help" || args[i] == "-h") {
+            print_command_help(cmd);
+            return 0;
+        }
+    }
+    if (cmd == "--selftest" || cmd == "selftest") {
+        if (args.size() != 1) throw runtime_error("usage: mathcheck --selftest");
+        return selftest();
+    }
+    if (cmd == "init") {
         fs::path dir = ".";
         bool has_dir = false;
         int bin_mode = 0;
-        for (int i = 2; i < argc; ++i) {
-            const string arg = argv[i];
+        for (size_t i = 1; i < args.size(); ++i) {
+            const string& arg = args[i];
             if (arg == "--bin") {
                 if (bin_mode < 0) throw runtime_error("conflicting flags: --bin and --no-bin");
                 bin_mode = 1;
@@ -586,70 +736,124 @@ int main(int argc, char** argv) try {
                 dir = arg;
                 has_dir = true;
             } else {
-                throw runtime_error("unknown init argument: " + arg);
+                throw runtime_error("usage: mathcheck init [dir] [--bin|--no-bin]");
             }
         }
         return init_project(dir, bin_mode);
     }
-    if (!fs::is_directory("config/profiles") || !fs::is_directory("config"))
-        throw runtime_error("not a mathcheck project: run from the project root (config/ not found)");
-    if (argc == 2 && string(argv[1]) == "--selftest") return selftest();
-    if (argc >= 3 && string(argv[1]) == "approve") {
-        std::set<string> only(argv + 3, argv + argc);
-        return approve(argv[2], only);
+
+    static const std::set<string> project_cmds = {
+        "check", "verify", "refresh", "gate", "report", "trace", "pins", "approve", "draft", "retire", "require"
+    };
+    if (!project_cmds.contains(cmd)) {
+        if (!cmd.empty() && cmd[0] == '-')
+            throw runtime_error("unknown option '" + cmd + "' (run 'mathcheck --help' for usage)");
+        throw runtime_error("unknown command '" + cmd + "' (run 'mathcheck --help' for usage)");
     }
-    if (argc >= 5 && string(argv[1]) == "require" && string(argv[2]) == "add") {
-        std::set<string> tasks(argv + 5, argv + argc);
-        return require_add(argv[3], argv[4], tasks);
-    }
-    if (argc == 3 && string(argv[1]) == "draft") return draft(argv[2]);
-    if (argc == 3 && string(argv[1]) == "retire") return retire(argv[2]);
-    if (argc >= 2 && string(argv[1]) == "check") {
+
+    const bool in_project = locate_project_root();
+
+    if (cmd == "check") {
         string mod;
         bool strict = false, json_out = false;
-        for (int i = 2; i < argc; ++i) {
-            const string arg = argv[i];
+        for (size_t i = 1; i < args.size(); ++i) {
+            const string& arg = args[i];
             if (arg == "--strict") strict = true;
             else if (arg == "--json") json_out = true;
             else if (!arg.empty() && arg[0] != '-' && mod.empty()) mod = arg;
-            else throw runtime_error("unknown check argument: " + arg);
+            else throw runtime_error("usage: mathcheck check [module] [--strict] [--json]");
         }
+        require_project_root(in_project);
         return check_cli(mod, strict, json_out);
     }
-    if (argc >= 3 && argc <= 4 && string(argv[1]) == "report")
-        return publish_report(argv[2], argc == 4 ? std::atoi(argv[3]) : 0);
-    if (argc >= 3 && argc <= 4 && string(argv[1]) == "trace")
-        return trace(argv[2], argc == 4 ? string(argv[3]) : string{});
-    if (argc == 2 && string(argv[1]) == "pins") {
+    if (cmd == "pins") {
+        std::set<string> only;
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i].empty() || args[i][0] == '-')
+                throw runtime_error("usage: mathcheck pins [task...]");
+            only.insert(args[i]);
+        }
+        require_project_root(in_project);
         Json pins = Json::object();
         for (const auto& entry : fs::directory_iterator("config/tasks")) {
             if (entry.path().extension() != ".json") continue;
             const string key = entry.path().stem().string();
+            if (!only.empty() && !only.contains(key)) continue;
             pins[key] = contract_pin(task(key));
+        }
+        for (const auto& key : only) {
+            if (!pins.contains(key))
+                throw runtime_error("unknown task '" + key + "'" + available_tasks_suffix());
         }
         std::cout << pins.dump(2) << '\n';
         return 0;
     }
-    if (argc >= 3 && argc <= 4 && string(argv[1]) == "gate") {
+    if (cmd == "approve") {
+        if (args.size() < 2 || args[1].empty() || args[1][0] == '-')
+            throw runtime_error("usage: mathcheck approve <profile> [task...]" + available_profiles_suffix());
+        require_project_root(in_project);
+        std::set<string> only(args.begin() + 2, args.end());
+        return approve(args[1], only);
+    }
+    if (cmd == "require") {
+        if (args.size() < 4 || args[1] != "add")
+            throw runtime_error("usage: mathcheck require add <id> <title> [task...]");
+        require_project_root(in_project);
+        std::set<string> tasks(args.begin() + 4, args.end());
+        return require_add(args[2], args[3], tasks);
+    }
+    if (cmd == "draft") {
+        if (args.size() != 2 || args[1].empty() || args[1][0] == '-')
+            throw runtime_error("usage: mathcheck draft <task>" + available_tasks_suffix());
+        require_project_root(in_project);
+        return draft(args[1]);
+    }
+    if (cmd == "retire") {
+        if (args.size() != 2 || args[1].empty() || args[1][0] == '-')
+            throw runtime_error("usage: mathcheck retire <id>");
+        require_project_root(in_project);
+        return retire(args[1]);
+    }
+    if (cmd == "report") {
+        if (args.size() < 2 || args.size() > 3 || args[1].empty() || args[1][0] == '-')
+            throw runtime_error("usage: mathcheck report <profile> [exit_status]" + available_profiles_suffix());
+        require_project_root(in_project);
+        return publish_report(args[1], args.size() == 3 ? std::atoi(args[2].c_str()) : 0);
+    }
+    if (cmd == "trace") {
+        if (args.size() < 2 || args.size() > 3 || args[1].empty() || args[1][0] == '-')
+            throw runtime_error("usage: mathcheck trace <profile> [id]" + available_profiles_suffix());
+        require_project_root(in_project);
+        return trace(args[1], args.size() == 3 ? args[2] : string{});
+    }
+    if (cmd == "gate") {
+        string prof;
         bool json_out = false;
-        if (argc == 4) {
-            if (string(argv[3]) == "--json") json_out = true;
-            else throw runtime_error("unknown gate argument: " + string(argv[3]));
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i] == "--json") json_out = true;
+            else if (!args[i].empty() && args[i][0] != '-' && prof.empty()) prof = args[i];
+            else throw runtime_error("usage: mathcheck gate <profile> [--json]" + available_profiles_suffix());
         }
-        auto p = profile(argv[2]);
+        if (prof.empty())
+            throw runtime_error("usage: mathcheck gate <profile> [--json]" + available_profiles_suffix());
+        require_project_root(in_project);
+        auto p = profile(prof);
         fs::create_directories(runs);
         int lock = open((runs / "lock").c_str(), O_CREAT | O_RDWR, 0600);
         if (lock < 0 || flock(lock, LOCK_EX) != 0) throw runtime_error("cannot lock evidence store");
-        return gate(argv[2], p, json_out);
+        return gate(prof, p, json_out);
     }
-    if (argc != 3 || (string(argv[1]) != "verify" && string(argv[1]) != "refresh"))
-        throw runtime_error("usage: mathcheck <command> ... (run mathcheck --help)");
-    auto p = profile(argv[2]);
+
+    // verify | refresh
+    if (args.size() != 2 || args[1].empty() || args[1][0] == '-')
+        throw runtime_error("usage: mathcheck " + cmd + " <profile>" + available_profiles_suffix());
+    require_project_root(in_project);
+    auto p = profile(args[1]);
     fs::create_directories(runs);
     int lock = open((runs / "lock").c_str(), O_CREAT | O_RDWR, 0600);
     if (lock < 0 || flock(lock, LOCK_EX) != 0) throw runtime_error("cannot lock evidence store");
-    int result = verify(argv[2],p,string(argv[1]) == "refresh");
-    return result == 0 ? gate(argv[2],p,false) : result;
+    int result = verify(args[1], p, cmd == "refresh");
+    return result == 0 ? gate(args[1], p, false) : result;
 } catch (const std::exception& e) {
     std::cerr << "mathcheck: " << e.what() << '\n';
     return 2;

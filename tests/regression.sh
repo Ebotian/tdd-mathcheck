@@ -84,12 +84,22 @@ fixture_policy codec.wire.vectors externally-checked
 must_block "$bin" verify fixture
 expect_outcome fixture codec.wire.vectors tool-error
 jq -e '.tasks["codec.wire.vectors"].reason | contains("boom from stderr")' "$(run_dir fixture)/report.json" >/dev/null
-( cd /tmp && "$root/.build/mathcheck" --help >/dev/null )
+( cd /tmp && "$root/.build/mathcheck" | grep -q 'Usage:' )
+( cd /tmp && "$root/.build/mathcheck" --selftest >/dev/null )
+( cd /tmp && "$root/.build/mathcheck" verify --help | grep -q 'mathcheck verify' )
+( cd /tmp && "$root/.build/mathcheck" help check | grep -q 'Modules:' )
+rc=0
+bad_out=$( cd /tmp && "$root/.build/mathcheck" nosuchcmd 2>&1 ) || rc=$?
+[[ $rc == 2 ]]
+grep -q 'unknown command' <<< "$bad_out"
 "$root/.build/mathcheck" init "$tmp/scaffold" >/dev/null
 [[ -f "$tmp/scaffold/Makefile" && -f "$tmp/scaffold/.gitignore" && -f "$tmp/scaffold/App.typ" && -x "$tmp/scaffold/bin/mathcheck" ]]
 [[ ! -e "$tmp/scaffold/SHA256SUMS" ]]
 [[ -z "$(find "$tmp/scaffold" -name '*.md')" ]]
 ( cd "$tmp/scaffold" && ./bin/mathcheck check --strict >/dev/null && make verify >/dev/null && make gate >/dev/null )
+( cd "$tmp/scaffold/src/hello" && "$tmp/scaffold/bin/mathcheck" check --strict >/dev/null )
+"$root/.build/mathcheck" -C "$tmp/scaffold" check --strict >/dev/null
+"$root/.build/mathcheck" -C "$tmp/scaffold" gate --json local | jq -e '.gate=="passed"' >/dev/null
 must_block "$root/.build/mathcheck" init "$tmp/scaffold"
 printf 'native regression checks passed\n'
 if [[ ${1:-} != --formal ]]; then exit 0; fi

@@ -58,7 +58,7 @@ int selftest() {
 
     auto run_mod = [&](const string& name, const string& mod, const std::function<void()>& mutate,
                        bool repin_after, const string& needle) {
-        const string pattern = (origin / "selftest-XXXXXX").string();
+        const string pattern = (fs::temp_directory_path() / "mathcheck-selftest-XXXXXX").string();
         std::vector<char> buffer(pattern.begin(), pattern.end());
         buffer.push_back('\0');
         if (!mkdtemp(buffer.data())) throw runtime_error("cannot create fixture directory");
