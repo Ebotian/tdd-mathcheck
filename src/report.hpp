@@ -69,8 +69,15 @@ int trace(const string& profile, const string& id, bool json_out) {
     const fs::path runs = ".build/evidence";
     const fs::path pointer = runs / ("latest-" + profile);
     if (!fs::exists(pointer)) {
-        std::cerr << "tddmathcheck: error[MC401]: no verification run for profile '" << profile << "'\n"
-                  << "  repro[MC401]: tddmathcheck verify " << profile << '\n';
+        emit_diagnostic(std::cerr,
+                        {"MC401",
+                         "tddmathcheck",
+                         "",
+                         "no verification run for profile '" + profile + "'",
+                         {},
+                         "tddmathcheck verify " + profile,
+                         id.empty() ? ("tddmathcheck trace " + profile)
+                                    : cat_str("tddmathcheck trace ", profile, " ", id)});
         return 2;
     }
     string run_id = read_file(pointer);

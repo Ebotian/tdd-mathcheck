@@ -51,6 +51,7 @@ string messages(const std::vector<Problem>& problems) {
     for (const auto& problem : problems) {
         out += problem.where + ": [" + problem.code + "] " + problem.what + "\n";
         for (const auto& note : problem.notes) out += "  note: " + note + "\n";
+        if (!problem.fix.empty()) out += "  fix: " + problem.fix + "\n";
         if (!problem.repro.empty()) out += "  repro: " + problem.repro + "\n";
     }
     return out;
@@ -172,6 +173,13 @@ int selftest() {
     run("contract pin mismatch omits approve hint", [] {
         put("inv.json", R"({"scope":"m","cases":[{"id":"c1","requirements":["R-1"]},{"id":"c2","requirements":["R-1"]}]})");
     }, false, "MC301", "approve");
+    run("contract pin mismatch repro uses check policies", [] {
+        put("inv.json", R"({"scope":"m","cases":[{"id":"c1","requirements":["R-1"]},{"id":"c2","requirements":["R-1"]}]})");
+    }, false, "repro: tddmathcheck check policies", "approve");
+    run("stale catalog pin repro uses check policies", [] {
+        put("config/matrix.json",
+            R"({"schema":1,"requirements":[{"id":"R-1","title":"one"}],"columns":{"ob":{"inventory":"inv.json"}},"extra":1})");
+    }, false, "repro: tddmathcheck check policies", "approve");
     run("cases task requires cases.jq contract", [] {
         Json job = base_task();
         job["contracts"] = {"inv.json"};

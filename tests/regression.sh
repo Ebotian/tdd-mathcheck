@@ -69,9 +69,17 @@ jq -e '.gate=="blocked" and (.tasks["codec.wire.vectors"]|any(contains("vectors.
 jq -e '.tasks["codec.wire.vectors"].source=="executed"' "$(run_dir local)/report.json" >/dev/null
 
 sed -i 's/out.payload = bytes\[1\];/out.payload = 0;/' examples/codec/codec.hpp
-expect_rc 1 "$bin" gate local
+rc=0
+subj_gate=$("$bin" gate local 2>&1) || rc=$?
+[[ $rc == 1 ]]
+expected_subj_block=$'config/profiles/local.json: error[MC404]: codec.wire.vectors: subject changed: examples/codec/codec.hpp\n  fix[MC404]: tddmathcheck verify local\n  repro[MC404]: tddmathcheck gate local'
+[[ "$subj_gate" == *"$expected_subj_block"* ]]
 gate_json=$("$bin" gate local --json || true)
-jq -e '.gate=="blocked" and (.tasks["codec.wire.vectors"]|any(contains("examples/codec/codec.hpp")))' <<< "$gate_json" >/dev/null
+jq -e '
+  .gate=="blocked" and
+  (.tasks["codec.wire.vectors"]|any(contains("examples/codec/codec.hpp"))) and
+  (.diagnostics|any(.code=="MC404" and .fix=="tddmathcheck verify local" and .repro=="tddmathcheck gate local"))
+' <<< "$gate_json" >/dev/null
 must_block "$bin" refresh local
 expect_outcome local codec.wire.vectors counterexample
 cp "$root/examples/codec/codec.hpp" examples/codec/
@@ -90,14 +98,24 @@ printf '\n# tampered\n' >> src/hello/hello.test.sh
 rc=0
 chk_out=$("$bin" check 2>&1) || rc=$?
 [[ $rc == 1 ]]
-grep -q 'error\[MC301\]' <<< "$chk_out"
-grep -q "note\[MC301\]: modified contract 'src/hello/hello.test.sh'" <<< "$chk_out"
+grep -Fq "error[MC301]: contract pin mismatch 'hello.behavior'" <<< "$chk_out"
+grep -Fq "note[MC301]: modified contract 'src/hello/hello.test.sh'" <<< "$chk_out"
+grep -Fq 'repro[MC301]: tddmathcheck check policies' <<< "$chk_out"
 if grep -qi 'approve' <<< "$chk_out"; then exit 1; fi
 rc=0
 gate_out=$("$bin" gate local 2>&1) || rc=$?
 [[ $rc == 1 ]]
-grep -q 'error\[MC301\]' <<< "$gate_out"
+expected_gate_block=$'config/profiles/local.json: error[MC301]: contract pin mismatch \'hello.behavior\'\n  note[MC301]: policy pin updates require explicit human review\n  repro[MC301]: tddmathcheck gate local\nconfig/profiles/local.json: error[MC404]: hello.behavior: contract changed: src/hello/hello.test.sh\n  note[MC404]: re-running verify applies only when contract and catalog pins match policy\n  repro[MC404]: tddmathcheck gate local'
+[[ "$gate_out" == *"$expected_gate_block"* ]]
+if grep -q 'fix\[MC404\]' <<< "$gate_out"; then exit 1; fi
+if grep -q 'tddmathcheck verify' <<< "$gate_out"; then exit 1; fi
 if grep -qi 'approve' <<< "$gate_out"; then exit 1; fi
+gate_tamper_json=$("$bin" gate local --json || true)
+jq -e '
+  .gate=="blocked" and
+  (.diagnostics|any(.code=="MC301" and .what=="contract pin mismatch '\''hello.behavior'\''" and .repro=="tddmathcheck gate local" and (has("fix")|not))) and
+  (.diagnostics|any(.code=="MC404" and (.what|contains("contract changed: src/hello/hello.test.sh")) and .repro=="tddmathcheck gate local" and (has("fix")|not)))
+' <<< "$gate_tamper_json" >/dev/null
 
 expect_rc 2 "$bin" approve local
 rc=0

@@ -18,6 +18,17 @@ struct Problem {
     string what;
     std::vector<string> notes;
     string repro;
+    string fix;
+
+    Problem(string code_in, string module_in, string where_in, string what_in,
+            std::vector<string> notes_in = {}, string repro_in = {}, string fix_in = {})
+        : code(std::move(code_in)),
+          module(std::move(module_in)),
+          where(std::move(where_in)),
+          what(std::move(what_in)),
+          notes(std::move(notes_in)),
+          repro(std::move(repro_in)),
+          fix(std::move(fix_in)) {}
 };
 
 struct Notice {
@@ -424,7 +435,7 @@ inline void check_registry(CheckReport& rep) {
                 rep.problems.push_back({"MC205", "registry", ctx.approvals_file,
                                         "approval audit log entries were edited, reordered or removed",
                                         {"restore existing lines of " + ctx.approvals_file + " from HEAD"},
-                                        "git checkout -- " + ctx.approvals_file});
+                                        "tddmathcheck check registry"});
             } else if (cur_approvals != prev_approvals) {
                 rep.notices.push_back({"registry", ctx.approvals_file, "drift vs HEAD: appended approval entry"});
             }
@@ -519,7 +530,7 @@ inline void check_registry(CheckReport& rep) {
                 rep.problems.push_back({"MC203", "registry", ctx.retired_file,
                                         "approved tombstones were edited, reordered or removed",
                                         {"restore existing lines of " + ctx.retired_file + " from HEAD"},
-                                        "git checkout -- " + ctx.retired_file});
+                                        "tddmathcheck check registry"});
             }
 
             try {
@@ -840,10 +851,10 @@ inline void check_policies(CheckReport& rep) {
                 if (approved != pin) {
                     std::vector<string> notes = detect_contract_changes(ctx, name, key, job, approved);
                     notes.emplace_back("policy pin updates require explicit human review");
-                    rep.problems.push_back({"MC301", "policies", where,
-                                            "contract pin mismatch '" + key + "'",
-                                            std::move(notes),
-                                            "tddmathcheck gate " + name});
+                    rep.problems.emplace_back("MC301", "policies", where,
+                                              "contract pin mismatch '" + key + "'",
+                                              std::move(notes),
+                                              "tddmathcheck check policies");
                 }
             } catch (const std::exception& e) {
                 rep.problems.push_back({"MC208", "policies", where, key + ": cannot pin: " + e.what(), {}, ""});
@@ -861,7 +872,7 @@ inline void check_policies(CheckReport& rep) {
                 rep.problems.push_back({"MC302", "policies", where,
                                         "requirement catalog pin mismatch",
                                         {"policy pin updates require explicit human review"},
-                                        "tddmathcheck check registry"});
+                                        "tddmathcheck check policies"});
             }
             if (ctx.catalog_valid && m.contains("required") && m.at("required").is_array()) {
                 for (const auto& item : m.at("required")) {
@@ -975,6 +986,7 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
         for (const auto& p : rep.problems) {
             Json item = {{"code", p.code}, {"module", p.module}, {"where", p.where}, {"what", p.what}};
             if (!p.notes.empty()) item["notes"] = p.notes;
+            if (!p.fix.empty()) item["fix"] = p.fix;
             if (!p.repro.empty()) item["repro"] = p.repro;
             probs.push_back(std::move(item));
         }
@@ -1037,6 +1049,8 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
         std::cout << "  " << p.where << ": error[" << p.code << "]: " << p.what << "\n";
         for (const auto& note : p.notes)
             std::cout << "    note[" << p.code << "]: " << note << "\n";
+        if (!p.fix.empty())
+            std::cout << "    fix[" << p.code << "]: " << p.fix << "\n";
         if (!p.repro.empty())
             std::cout << "    repro[" << p.code << "]: " << p.repro << "\n";
     }

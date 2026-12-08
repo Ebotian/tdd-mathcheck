@@ -468,6 +468,35 @@ std::vector<StaleReason> stale_reasons(const Json& old, const Json& job, const J
     return reasons;
 }
 
+struct Diagnostic {
+    string code;
+    string where;
+    string task;
+    string what;
+    std::vector<string> notes;
+    string fix;
+    string repro;
+};
+
+void emit_diagnostic(std::ostream& os, const Diagnostic& d, const char* indent = "") {
+    os << indent << d.where << ": error[" << d.code << "]: " << d.what << '\n';
+    for (const auto& note : d.notes)
+        os << indent << "  note[" << d.code << "]: " << note << '\n';
+    if (!d.fix.empty())
+        os << indent << "  fix[" << d.code << "]: " << d.fix << '\n';
+    if (!d.repro.empty())
+        os << indent << "  repro[" << d.code << "]: " << d.repro << '\n';
+}
+
+Json diagnostic_to_json(const Diagnostic& d) {
+    Json item = {{"code", d.code}, {"where", d.where}, {"what", d.what}};
+    if (!d.task.empty()) item["task"] = d.task;
+    if (!d.notes.empty()) item["notes"] = d.notes;
+    if (!d.fix.empty()) item["fix"] = d.fix;
+    if (!d.repro.empty()) item["repro"] = d.repro;
+    return item;
+}
+
 #include "matrix.hpp"
 #include "check.hpp"
 #include "selftest.hpp"
@@ -536,19 +565,29 @@ int verify(const string& name, const Json& p, bool reuse, bool json_out, Json* s
                                       : string{};
         if (!pass) {
             const string code = (outcome == "unapproved") ? "MC301" : "MC403";
-            diagnostics.push_back({{"code", code},
-                                   {"where", "config/profiles/" + name + ".json"},
-                                   {"task", key},
-                                   {"what", cat_str("task '", key, "' outcome=", outcome,
-                                                    reason_str.empty() ? string{} : cat_str(": ", reason_str))}});
+            const string what = (outcome == "unapproved")
+                                    ? cat_str("contract pin mismatch '", key, "'")
+                                    : cat_str("task '", key, "' outcome=", outcome,
+                                              reason_str.empty() ? string{} : cat_str(": ", reason_str));
+            Json diag = {{"code", code},
+                         {"where", "config/profiles/" + name + ".json"},
+                         {"task", key},
+                         {"what", what}};
+            if (outcome == "unapproved")
+                diag["notes"] = Json::array({"policy pin updates require explicit human review"});
+            diagnostics.push_back(std::move(diag));
             if (!json_out && !summary_out) {
-                std::cerr << "config/profiles/" << name << ".json: error[" << code << "]: task '" << key
-                          << "' outcome=" << outcome << '\n';
+                if (outcome == "unapproved") {
+                    std::cerr << "config/profiles/" << name << ".json: error[MC301]: contract pin mismatch '" << key
+                              << "'\n"
+                              << "  note[MC301]: policy pin updates require explicit human review\n";
+                } else {
+                    std::cerr << "config/profiles/" << name << ".json: error[" << code << "]: task '" << key
+                              << "' outcome=" << outcome << '\n';
+                }
                 std::cerr << "  details: " << (dir / key).string() << '\n';
                 if (!reason_str.empty())
                     std::cerr << "  reason: " << reason_str << '\n';
-                if (outcome == "unapproved")
-                    std::cerr << "  note[MC301]: policy pin updates require explicit human review\n";
                 if (evidence.contains("assessment")) {
                     const auto& a = evidence.at("assessment");
                     for (const auto* field : {"missing","extra","rebound"}) {
@@ -590,9 +629,15 @@ int verify(const string& name, const Json& p, bool reuse, bool json_out, Json* s
             report["matrix"] = std::move(matrix);
         } catch (const CodedError& e) {
             report["matrix"] = {{"accepted",false},{"error",e.what()}};
-            diagnostics.push_back({{"code", e.code}, {"where", "config/matrix.json"}, {"what", e.what()}});
-            if (!json_out && !summary_out)
+            Json diag = {{"code", e.code}, {"where", "config/matrix.json"}, {"what", e.what()}};
+            if (e.code == "MC302")
+                diag["notes"] = Json::array({"policy pin updates require explicit human review"});
+            diagnostics.push_back(std::move(diag));
+            if (!json_out && !summary_out) {
                 std::cerr << "config/matrix.json: error[" << e.code << "]: " << e.what() << '\n';
+                if (e.code == "MC302")
+                    std::cerr << "  note[MC302]: policy pin updates require explicit human review\n";
+            }
             ok = false;
         } catch (const std::exception& e) {
             report["matrix"] = {{"accepted",false},{"error",e.what()}};
@@ -641,12 +686,14 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
     const fs::path latest_file = runs / ("latest-" + name);
     Json diagnostics = Json::array();
     if (!fs::exists(latest_file)) {
-        const string msg = "no verification run for profile '" + name + "'";
-        const string repro = "tddmathcheck verify " + name;
-        diagnostics.push_back({{"code", "MC401"},
-                               {"where", "config/profiles/" + name + ".json"},
-                               {"what", msg},
-                               {"repro", repro}});
+        const Diagnostic diag{"MC401",
+                              "config/profiles/" + name + ".json",
+                              "",
+                              "no verification run for profile '" + name + "'",
+                              {},
+                              "tddmathcheck verify " + name,
+                              "tddmathcheck gate " + name};
+        diagnostics.push_back(diagnostic_to_json(diag));
         if (summary_out) {
             *summary_out = {{"profile", name}, {"run", nullptr}, {"gate", "blocked"},
                             {"policy_stale", false}, {"tasks", Json::object()},
@@ -659,8 +706,7 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
                         {"diagnostics", diagnostics}};
             std::cout << out.dump(2) << '\n';
         } else {
-            std::cerr << "config/profiles/" << name << ".json: error[MC401]: " << msg << '\n'
-                      << "  repro[MC401]: " << repro << '\n';
+            emit_diagnostic(std::cerr, diag);
         }
         return 1;
     }
@@ -669,12 +715,14 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
     identifier(run);
     const fs::path report_path = runs / run / "report.json";
     if (!fs::exists(report_path)) {
-        const string msg = "incomplete verification run '" + run + "'";
-        const string repro = "tddmathcheck verify " + name;
-        diagnostics.push_back({{"code", "MC401"},
-                               {"where", "config/profiles/" + name + ".json"},
-                               {"what", msg},
-                               {"repro", repro}});
+        const Diagnostic diag{"MC401",
+                              "config/profiles/" + name + ".json",
+                              "",
+                              "incomplete verification run '" + run + "'",
+                              {},
+                              "tddmathcheck verify " + name,
+                              "tddmathcheck gate " + name};
+        diagnostics.push_back(diagnostic_to_json(diag));
         if (summary_out) {
             *summary_out = {{"profile", name}, {"run", run}, {"gate", "blocked"},
                             {"policy_stale", false}, {"tasks", Json::object()},
@@ -687,8 +735,7 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
                         {"diagnostics", diagnostics}};
             std::cout << out.dump(2) << '\n';
         } else {
-            std::cerr << "config/profiles/" << name << ".json: error[MC401]: " << msg << '\n'
-                      << "  repro[MC401]: " << repro << '\n';
+            emit_diagnostic(std::cerr, diag);
         }
         return 1;
     }
@@ -697,13 +744,7 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
     bool ok = true;
     bool policy_stale = report.value("policy", string{}) != sha256(p.dump()) ||
                         report.value("profile", string{}) != name;
-    if (policy_stale) {
-        ok = false;
-        diagnostics.push_back({{"code", "MC402"},
-                               {"where", "config/profiles/" + name + ".json"},
-                               {"what", "profile changed since run " + run},
-                               {"repro", "tddmathcheck verify " + name}});
-    }
+    if (policy_stale) ok = false;
 
     Json task_reasons = Json::object();
     std::map<string, std::vector<StaleReason>> task_stale;
@@ -726,13 +767,7 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
         if (!reasons.empty()) {
             ok = false;
             Json arr = Json::array();
-            for (const auto& r : reasons) {
-                arr.push_back(r.message);
-                diagnostics.push_back({{"code", r.code},
-                                       {"where", "config/profiles/" + name + ".json"},
-                                       {"task", key},
-                                       {"what", key + ": " + r.message}});
-            }
+            for (const auto& r : reasons) arr.push_back(r.message);
             task_reasons[key] = std::move(arr);
             task_stale[key] = std::move(reasons);
         }
@@ -761,16 +796,67 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
             ok = false;
         }
     }
+
+    bool any_pin_mismatch = (matrix_error_code == "MC302");
+    for (const auto& entry : task_stale) {
+        for (const auto& r : entry.second) {
+            if (r.code == "MC301" || r.code == "MC302") {
+                any_pin_mismatch = true;
+                break;
+            }
+        }
+        if (any_pin_mismatch) break;
+    }
+
+    const string prof_where = "config/profiles/" + name + ".json";
+    const string gate_repro = "tddmathcheck gate " + name;
+    const string verify_fix = "tddmathcheck verify " + name;
+    std::vector<Diagnostic> diag_list;
+    if (policy_stale) {
+        Diagnostic d{"MC402", prof_where, "", "profile changed since run " + run, {}, "", gate_repro};
+        if (!any_pin_mismatch) d.fix = verify_fix;
+        else d.notes = {"re-running verify applies only when contract and catalog pins match policy"};
+        diag_list.push_back(std::move(d));
+    }
+    for (const auto& [key, reasons] : task_stale) {
+        for (const auto& r : reasons) {
+            Diagnostic d{r.code, prof_where, key, "", {}, "", gate_repro};
+            if (r.code == "MC301") {
+                d.what = cat_str("contract pin mismatch '", key, "'");
+                d.notes = {"policy pin updates require explicit human review"};
+            } else if (r.code == "MC302") {
+                d.what = cat_str(key, ": ", r.message);
+                d.notes = {"policy pin updates require explicit human review"};
+            } else if (r.code == "MC404" || r.code == "MC401") {
+                d.what = cat_str(key, ": ", r.message);
+                if (!any_pin_mismatch) d.fix = verify_fix;
+                else d.notes = {"re-running verify applies only when contract and catalog pins match policy"};
+            } else if (r.code == "MC403") {
+                d.what = cat_str(key, ": ", r.message);
+                if (!any_pin_mismatch)
+                    d.notes = {"resolve the failed task outcome before re-running 'tddmathcheck verify " + name + "'"};
+                else
+                    d.notes = {"re-running verify applies only when contract and catalog pins match policy"};
+            } else {
+                d.what = cat_str(key, ": ", r.message);
+            }
+            diag_list.push_back(std::move(d));
+        }
+    }
     if (!matrix_error.empty()) {
-        diagnostics.push_back({{"code", matrix_error_code},
-                               {"where", "config/matrix.json"},
-                               {"what", matrix_error}});
+        Diagnostic d{matrix_error_code, "config/matrix.json", "", matrix_error, {}, "", gate_repro};
+        if (matrix_error_code == "MC302")
+            d.notes = {"policy pin updates require explicit human review"};
+        else if (!any_pin_mismatch && matrix_error_code == "MC405" &&
+                 matrix_error.starts_with("requirements matrix changed"))
+            d.fix = verify_fix;
+        diag_list.push_back(std::move(d));
     }
     if (!matrix_gaps.empty()) {
-        diagnostics.push_back({{"code", "MC405"},
-                               {"where", "config/matrix.json"},
-                               {"what", "required rows lack support: " + join_string_array(matrix_gaps)}});
+        diag_list.push_back({"MC405", "config/matrix.json", "",
+                             "required rows lack support: " + join_string_array(matrix_gaps), {}, "", gate_repro});
     }
+    for (const auto& d : diag_list) diagnostics.push_back(diagnostic_to_json(d));
 
     if (summary_out) {
         *summary_out = {{"profile", name},
@@ -802,31 +888,7 @@ int gate(const string& name, const Json& p, bool json_out, Json* summary_out = n
         return 0;
     }
 
-    if (policy_stale) {
-        std::cerr << "config/profiles/" << name << ".json: error[MC402]: profile changed since run " << run << '\n'
-                  << "  repro[MC402]: tddmathcheck verify " << name << '\n';
-    }
-    for (const auto& [key, reasons] : task_stale) {
-        bool saw_pin_mismatch = false;
-        bool saw_reverify = false;
-        for (const auto& r : reasons) {
-            std::cerr << "config/profiles/" << name << ".json: error[" << r.code << "]: " << key << ": " << r.message << '\n';
-            if (r.code == "MC301") saw_pin_mismatch = true;
-            else if (r.code == "MC401" || r.code == "MC403" || r.code == "MC404") saw_reverify = true;
-        }
-        if (saw_pin_mismatch)
-            std::cerr << "  note[MC301]: policy pin updates require explicit human review\n";
-        if (saw_reverify)
-            std::cerr << "  repro[MC404]: tddmathcheck verify " << name << '\n';
-    }
-    if (!matrix_error.empty()) {
-        std::cerr << "config/matrix.json: error[" << matrix_error_code << "]: " << matrix_error << '\n';
-        if (matrix_error_code == "MC302")
-            std::cerr << "  note[MC302]: policy pin updates require explicit human review\n";
-    }
-    if (!matrix_gaps.empty())
-        std::cerr << "config/matrix.json: error[MC405]: required rows lack support: "
-                  << join_string_array(matrix_gaps) << '\n';
+    for (const auto& d : diag_list) emit_diagnostic(std::cerr, d);
     return 1;
 }
 
