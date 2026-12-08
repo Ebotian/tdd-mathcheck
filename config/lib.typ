@@ -1,4 +1,4 @@
-// The PDF and CLI read the same matrix decision stored by mathcheck.
+// The PDF and CLI read the same matrix decision stored by tddmathcheck.
 #let report-state = state("spec-report", none)
 #let mount(name, content) = (name: name, content: content)
 #let review(body) = block(inset: 7pt, stroke: .6pt + luma(170), width: 100%)[*Review* #body]

@@ -2,20 +2,20 @@ CXX ?= g++
 CLANGXX ?= clang++
 CLANG_TIDY ?= clang-tidy
 SHELLCHECK ?= shellcheck
-VERSION ?= 0.1.1
+VERSION ?= 0.2.0
 CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic
-CXXFLAGS += -DMATHCHECK_VERSION='"$(VERSION)"'
+CXXFLAGS += -DTDDMATHCHECK_VERSION='"$(VERSION)"'
 STATIC ?= -static
 REPRO  ?= -ffile-prefix-map=$(CURDIR)=. -Wl,--build-id=none
 LDFLAGS ?= -s
-BIN := .build/mathcheck
+BIN := .build/tddmathcheck
 PROFILE ?= release
 PREFIX ?= /usr/local
 .DEFAULT_GOAL := all
-.PHONY: all build verify refresh gate pins lint test-san test test-formal test-all test-tag doc dev
+.PHONY: all build verify refresh gate pins scope lint sanitize test formal doc dev
 TEMPLATE_INPUTS := tools/embed_template.sh \
 	template/.gitignore template/Makefile template/lefthook.yml \
-	App.typ config/lib.typ config/matrix.json template/config/retired.jsonl \
+	App.typ config/lib.typ config/matrix.json template/config/retired.jsonl template/config/approvals.jsonl \
 	config/tasks/hello.behavior.json config/inventories/hello.json \
 	config/adapters/cases.sh config/adapters/cases.jq config/adapters/cases.probe \
 	src/hello/hello.sh src/hello/hello.spec.typ src/hello/hello.test.sh
@@ -30,59 +30,59 @@ $(BIN): src/main.cpp $(wildcard src/*.hpp) .build/embedded_template.hpp third_pa
 	@mkdir -p .build
 	$(CXX) -isystem third_party -I.build $(CPPFLAGS) $(CXXFLAGS) $(REPRO) $< -o $@ $(LDFLAGS) $(STATIC)
 lint: .build/embedded_template.hpp
-	$(CLANG_TIDY) src/main.cpp -- -std=c++23 -isystem third_party -I.build -DMATHCHECK_VERSION='"$(VERSION)"'
+	$(CLANG_TIDY) src/main.cpp -- -std=c++23 -isystem third_party -I.build -DTDDMATHCHECK_VERSION='"$(VERSION)"'
 	$(CXX) -fsyntax-only -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp
 	@if command -v $(CLANGXX) >/dev/null 2>&1; then $(CLANGXX) -fsyntax-only -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp; fi
 	$(SHELLCHECK) -x tools/*.sh tests/*.sh config/adapters/*.sh config/adapters/*.probe .agents/hooks/stop.sh src/hello/hello.test.sh
 	$(SHELLCHECK) -s sh src/hello/hello.sh
-test-san: .build/embedded_template.hpp
+sanitize: .build/embedded_template.hpp
 	@mkdir -p .build
-	$(CXX) -I.build -isystem third_party -std=c++23 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DMATHCHECK_VERSION='"$(VERSION)"' src/main.cpp -o .build/mathcheck-san
-	@.build/mathcheck-san --selftest
+	$(CXX) -I.build -isystem third_party -std=c++23 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DTDDMATHCHECK_VERSION='"$(VERSION)"' src/main.cpp -o .build/tddmathcheck-san
+	@.build/tddmathcheck-san --selftest
 verify refresh: build
-	@status=0; $(BIN) $@ "$(PROFILE)" || status=$$?; $(BIN) report "$(PROFILE)" "$$status" || exit 2; exit $$status
+	@$(BIN) $@ "$(PROFILE)" $(if $(JSON),--json,)
 gate: build
 	@$(BIN) gate "$(PROFILE)" $(if $(JSON),--json,)
 pins: build
-	@$(BIN) pins
+	@$(BIN) pins $(if $(JSON),--json,)
+scope: build
+	@$(BIN) scope $(PROFILE) $(if $(JSON),--json,)
 test:
 	@$(MAKE) build
 	@bash tests/regression.sh
 	@bash tests/matrix.sh
-test-formal: build
+formal: build
 	@bash tests/regression.sh --formal
 	@bash tests/matrix.sh
-test-all test-tag:
-	@$(MAKE) verify PROFILE=release
 doc: build
 	@status=0; $(MAKE) verify PROFILE="$(PROFILE)" || status=$$?; typst compile App.typ .build/specification.pdf || exit 2; exit $$status
 dev: all
 	@tinymist preview App.typ & preview=$$!; trap 'kill $$preview 2>/dev/null || true' EXIT INT TERM; git ls-files -co --exclude-standard | entr -c $(MAKE) all
 
-.PHONY: trace check approve draft retire require-add selftest install release dist archive clean
+.PHONY: trace check approve draft retire enroll selftest install release dist archive clean
 trace:
-	@$(BIN) trace "$(PROFILE)" "$(ID)"
+	@$(BIN) trace "$(PROFILE)" $(if $(ID),"$(ID)",) $(if $(JSON),--json,)
 check: build
 	@$(BIN) check $(MODULE) $(if $(STRICT),--strict,) $(if $(JSON),--json,)
 approve: build
-	@$(BIN) approve $(PROFILE) $(ID)
+	@$(BIN) approve $(PROFILE) $(ID) $(if $(REASON),--reason "$(REASON)",)
 draft: build
 	@$(BIN) draft $(ID)
 retire: build
 	@$(BIN) retire $(ID)
-require-add: build
-	@$(BIN) require add "$(ID)" "$(TITLE)" $(TASK)
+enroll: build
+	@$(BIN) enroll "$(ID)" "$(TITLE)" $(TASK)
 selftest: build
 	@$(BIN) --selftest
 install: release
-	@install -Dm755 .build/dist/mathcheck-$(VERSION)-$(shell uname -m)-linux $(DESTDIR)$(PREFIX)/bin/mathcheck
+	@install -Dm755 .build/dist/tddmathcheck-$(VERSION)-$(shell uname -m)-linux $(DESTDIR)$(PREFIX)/bin/tddmathcheck
 
 release: $(BIN)
 	@mkdir -p .build/dist
-	@cp $(BIN) .build/dist/mathcheck-$(VERSION)-$(shell uname -m)-linux
-	@cd .build/dist && sha256sum mathcheck-$(VERSION)-$(shell uname -m)-linux \
-	  > mathcheck-$(VERSION)-$(shell uname -m)-linux.sha256
-	@cat .build/dist/mathcheck-$(VERSION)-$(shell uname -m)-linux.sha256
+	@cp $(BIN) .build/dist/tddmathcheck-$(VERSION)-$(shell uname -m)-linux
+	@cd .build/dist && sha256sum tddmathcheck-$(VERSION)-$(shell uname -m)-linux \
+	  > tddmathcheck-$(VERSION)-$(shell uname -m)-linux.sha256
+	@cat .build/dist/tddmathcheck-$(VERSION)-$(shell uname -m)-linux.sha256
 
 archive: build
 	@set -e; $(BIN) report "$(PROFILE)" 0; \

@@ -3,12 +3,12 @@
 Json load_doc(const fs::path& path) { return Json::parse(read_file(path)); }
 
 std::set<string> distinct_names(const Json& values) {
-    if (!values.is_array()) throw runtime_error("expected an array of IDs");
+    if (!values.is_array()) throw UsageError("MC202", "expected an array of IDs");
     std::set<string> names;
     for (const auto& v : values) {
         string id = v.get<string>();
         identifier(id);
-        if (!names.insert(id).second) throw runtime_error("duplicate ID: " + id);
+        if (!names.insert(id).second) throw UsageError("MC202", "duplicate ID: " + id);
     }
     return names;
 }
@@ -16,18 +16,22 @@ std::set<string> distinct_names(const Json& values) {
 // The pin covers the catalog and the retirement registry together: appending a
 // tombstone is a policy-visible change, removing one is not a change at all.
 string bundle_pin(const Json& rule) {
-    string bytes = read_file(relative_file(rule.at("file").get<string>()));
+    const fs::path file = relative_file(rule.at("file").get<string>());
+    if (!fs::exists(file)) throw UsageError("MC201", "missing requirement catalog: " + file.string());
+    string bytes = read_file(file);
     if (rule.contains("retired")) {
-        const auto file = relative_file(rule.at("retired").get<string>());
-        if (fs::exists(file)) bytes += read_file(file);
+        const auto ret = relative_file(rule.at("retired").get<string>());
+        if (fs::exists(ret)) bytes += read_file(ret);
     }
     return sha256(bytes);
 }
 
 string catalog_bytes(const Json& rule) {
-    string catalog = read_file(relative_file(rule.at("file").get<string>()));
+    const fs::path file = relative_file(rule.at("file").get<string>());
+    if (!fs::exists(file)) throw UsageError("MC201", "missing requirement catalog: " + file.string());
+    string catalog = read_file(file);
     if (bundle_pin(rule) != rule.at("sha256").get<string>())
-        throw runtime_error("unapproved requirement catalog (run: mathcheck approve <profile>)");
+        throw UsageError("MC302", "requirement catalog pin mismatch");
     return catalog;
 }
 
@@ -35,19 +39,19 @@ Json trace_matrix(const Json& policy, const Json& observations) {
     const auto& rule = policy.at("matrix");
     Json catalog = Json::parse(catalog_bytes(rule));
     if (catalog.at("schema") != 1 || !catalog.at("requirements").is_array() ||
-        !catalog.at("columns").is_object()) throw runtime_error("invalid requirement catalog");
+        !catalog.at("columns").is_object()) throw UsageError("MC202", "invalid requirement catalog");
     auto mandatory = distinct_names(rule.at("required"));
     Json rows = Json::object(), columns = Json::object(), gaps = Json::array();
     for (const auto& entry : catalog.at("requirements")) {
         string id = entry.at("id").get<string>(), title = entry.at("title").get<string>();
         identifier(id);
-        if (rows.contains(id) || title.empty()) throw runtime_error("duplicate or invalid row: " + id);
+        if (rows.contains(id) || title.empty()) throw UsageError("MC202", "duplicate or invalid row: " + id);
         rows[id] = {{"title", title},{"required",mandatory.contains(id)},{"edges",Json::array()}};
     }
     for (const auto& id : mandatory)
-        if (!rows.contains(id)) throw runtime_error("unknown required row: " + id);
+        if (!rows.contains(id)) throw UsageError("MC208", "unknown required row: " + id);
     for (const auto& [id,req] : policy.at("requires").items())
-        if (!catalog.at("columns").contains(id)) throw runtime_error("unmapped task: " + id);
+        if (!catalog.at("columns").contains(id)) throw UsageError("MC208", "unmapped task: " + id);
 
     for (const auto& [col,decl] : catalog.at("columns").items()) {
         const Json job = task(col);
@@ -61,7 +65,7 @@ Json trace_matrix(const Json& policy, const Json& observations) {
                 string msg = col;
                 msg += ": unknown requirement ";
                 msg += row;
-                throw runtime_error(msg);
+                throw UsageError("MC207", msg);
             }
             Json edge = {{"requirement",row},{"task",col},{"state",state}};
             if (!case_id.empty()) edge["case"] = case_id;
@@ -72,10 +76,12 @@ Json trace_matrix(const Json& policy, const Json& observations) {
             string file = decl.at("inventory").get<string>();
             if (decl.contains("requirements") || job.at("params").at("inventory") != file ||
                 std::find(job.at("contracts").begin(),job.at("contracts").end(),file)==job.at("contracts").end())
-                throw runtime_error(col + ": inventory must be an approved contract");
-            Json inventory = load_doc(relative_file(file));
+                throw UsageError("MC208", col + ": inventory must be an approved contract");
+            const fs::path inv_path = relative_file(file);
+            if (!fs::exists(inv_path)) throw UsageError("MC207", cat_str(col, ": missing inventory ", file));
+            Json inventory = load_doc(inv_path);
             if (inventory.at("scope") != job.at("params").at("scope") || !inventory.at("cases").is_array())
-                throw runtime_error(col + ": invalid case inventory");
+                throw UsageError("MC207", col + ": invalid case inventory");
             std::set<string> seen;
             std::map<string,string> verdicts;
             if (observed.contains("assessment"))
@@ -88,7 +94,7 @@ Json trace_matrix(const Json& policy, const Json& observations) {
                     string msg = col;
                     msg += ": duplicate, empty or unbound case ";
                     msg += id;
-                    throw runtime_error(msg);
+                    throw UsageError("MC207", msg);
                 }
                 string state = outcome;
                 if (verdicts.contains(id)) {
@@ -105,7 +111,7 @@ Json trace_matrix(const Json& policy, const Json& observations) {
             }
         } else {
             auto bindings = distinct_names(decl.at("requirements"));
-            if (bindings.empty() || decl.contains("inventory")) throw runtime_error(col + ": invalid or absent bindings");
+            if (bindings.empty() || decl.contains("inventory")) throw UsageError("MC208", col + ": invalid or absent bindings");
             string state = accepted_here ? "supported" : outcome;
             if (!accepted_here && outcome=="counterexample") state="task-counterexample";
             if (!accepted_here && outcome=="supported") state="unaccepted";

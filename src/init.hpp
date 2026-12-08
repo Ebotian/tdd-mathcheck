@@ -14,7 +14,7 @@ struct CwdGuard {
 inline int init_project(const fs::path& dir, int bin_mode) {
     const fs::path target = fs::absolute(dir).lexically_normal();
     if (fs::exists(target) && !fs::is_directory(target))
-        throw runtime_error("target is not a directory: " + dir.string());
+        throw UsageError("MC101", "target is not a directory: " + dir.string());
 
     const string self_bytes = read_file("/proc/self/exe");
     const string self_sha = sha256(self_bytes);
@@ -22,19 +22,19 @@ inline int init_project(const fs::path& dir, int bin_mode) {
     if (bin_mode > 0) {
         stage_bin = true;
     } else if (bin_mode == 0) {
-        const fs::path on_path = executable("mathcheck");
+        const fs::path on_path = executable("tddmathcheck");
         stage_bin = on_path.empty() || sha256(read_file(on_path)) != self_sha;
     }
 
     auto check_absent = [&](const fs::path& rel) {
         const fs::path p = target / rel;
         if (fs::exists(p) || fs::is_symlink(p))
-            throw runtime_error("refusing to overwrite existing file: " + p.string());
+            throw UsageError("MC101", "refusing to overwrite existing file: " + p.string());
     };
     for (const auto& item : EMBEDDED_TEMPLATE) check_absent(item.path);
-    check_absent("mathcheck.json");
+    check_absent("tddmathcheck.json");
     check_absent("config/profiles/local.json");
-    if (stage_bin) check_absent("bin/mathcheck");
+    if (stage_bin) check_absent("bin/tddmathcheck");
 
     const auto file_perms = fs::perms::owner_read | fs::perms::owner_write |
                             fs::perms::group_read | fs::perms::others_read;
@@ -49,12 +49,12 @@ inline int init_project(const fs::path& dir, int bin_mode) {
         fs::permissions(dst, item.executable ? exec_perms : file_perms, fs::perm_options::replace);
     }
 
-    const fs::path manifest = target / "mathcheck.json";
-    write_file(manifest, "{\"schema\":1,\"tool\":\"mathcheck\",\"version\":\"" MATHCHECK_VERSION "\"}\n");
+    const fs::path manifest = target / "tddmathcheck.json";
+    write_file(manifest, "{\"schema\":1,\"tool\":\"tddmathcheck\",\"version\":\"" TDDMATHCHECK_VERSION "\"}\n");
     fs::permissions(manifest, file_perms, fs::perm_options::replace);
 
     if (stage_bin) {
-        const fs::path bin_dst = target / "bin/mathcheck";
+        const fs::path bin_dst = target / "bin/tddmathcheck";
         fs::create_directories(bin_dst.parent_path());
         write_file(bin_dst, self_bytes);
         fs::permissions(bin_dst, exec_perms, fs::perm_options::replace);
@@ -79,11 +79,11 @@ inline int init_project(const fs::path& dir, int bin_mode) {
 
         const CheckReport rep = run_checks("");
         if (!rep.problems.empty())
-            throw runtime_error("generated project failed coherence check: " + rep.problems.front().what);
+            throw InternalError("MC500", "generated project failed coherence check: " + rep.problems.front().what);
     }
 
     std::cout << "initialized spec-flow project in " << dir.string() << '\n';
-    if (stage_bin) std::cout << "  bundled ./bin/mathcheck (" << MATHCHECK_VERSION << ")\n";
+    if (stage_bin) std::cout << "  bundled ./bin/tddmathcheck (" << TDDMATHCHECK_VERSION << ")\n";
     std::cout << "  next: " << (dir == "." ? "" : "cd " + dir.string() + " && ") << "make verify\n";
     return 0;
 }

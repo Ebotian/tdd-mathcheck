@@ -5,10 +5,11 @@ tmp=$(mktemp -d)
 trap 'rc=$?; if ((rc)); then echo "Matrix fixture retained: $tmp" >&2; else rm -rf "$tmp"; fi' EXIT
 cp -r "$root"/{config,examples,src} "$tmp"
 mkdir "$tmp/.build"
-cp "$root/.build/mathcheck" "$tmp/.build/"
+cp "$root/.build/tddmathcheck" "$tmp/.build/"
 cd "$tmp"
+export TDDMATHCHECK_APPROVE_NONINTERACTIVE=1
 job=config/tasks/hello.behavior.json
-bin=.build/mathcheck
+bin=.build/tddmathcheck
 # A runner independent of the approved two-case, many-to-many inventory.
 echo 'cat observations.json' > emit.sh
 chmod +x emit.sh
@@ -17,7 +18,7 @@ mv task "$job"
 echo '{"scope":"hello","cases":[{"id":"a","requirements":["HELLO-01","HELLO-02"]},{"id":"b","requirements":["HELLO-02"]}]}' > config/inventories/hello.json
 base='{"scope":"hello","coverage":"complete","cases":[{"id":"a","spec_ids":["HELLO-02","HELLO-01"],"status":"passed"},{"id":"b","spec_id":"HELLO-02","status":"passed"}]}'
 echo "$base" > observations.json
-pin=$("$bin" pins | jq -r '.["hello.behavior"]')
+pin=$("$bin" pins --json | jq -r '.["hello.behavior"]')
 jq --arg pin "$pin" '.requires={"hello.behavior":{kind:"tested",pin:$pin}}|.matrix.required=["HELLO-01","HELLO-02"]' config/profiles/local.json > config/profiles/matrix.json
 check() {
     local filter=$1 want=$2 row1=$3 row2=$4 rc=0
@@ -48,7 +49,9 @@ check '.' tested supported supported
 # A changed catalog invalidates gate-only inspection too.
 printf '\n' >> config/matrix.json
 if "$bin" gate matrix > check.log 2>&1; then exit 1; fi
-grep -q 'unapproved requirement catalog' check.log
+grep -q 'MC302' check.log
+grep -q 'requirement catalog pin mismatch' check.log
+if grep -qi 'approve' check.log; then exit 1; fi
 # Unrelated/unknown row references cannot become supported.
 jq '.columns["hello.behavior"].inventory="absent.json"' config/matrix.json > invalid
 mv invalid config/matrix.json
@@ -62,7 +65,7 @@ echo "VCRM direction, scope, case truth table and policy checks passed."
 cp "$root/config/matrix.json" config/matrix.json
 echo '{"scope":"hello","cases":[]}' > config/inventories/hello.json
 jq '.cases=[]' <<< "$base" > observations.json
-pin=$("$bin" pins | jq -r '.["hello.behavior"]')
+pin=$("$bin" pins --json | jq -r '.["hello.behavior"]')
 jq --arg pin "$pin" '.requires={"hello.behavior":{kind:"tested",pin:$pin}} | .matrix.required=[]' config/profiles/local.json > config/profiles/matrix.json
 "$bin" verify matrix >/dev/null
 file=".build/evidence/$(cat .build/evidence/latest-matrix)/report.json"
@@ -75,7 +78,7 @@ jq -e '.tasks["hello.behavior"].accepted_at_run and .matrix.gaps==["HELLO-01"] a
 # A comparison-only profile has no case denominator.
 jq 'del(.requires["hello.behavior"]) | .matrix.required=["CODEC-WIRE"]' config/profiles/local.json > config/profiles/vectors.json
 echo 'regression image' > toolchain.lock
-export MATHCHECK_TOOLCHAIN_LOCK="$PWD/toolchain.lock"
+export TDDMATHCHECK_TOOLCHAIN_LOCK="$PWD/toolchain.lock"
 "$bin" verify vectors >/dev/null
 "$bin" report vectors
 jq -e '.case_groups==[] and .counts.total==1 and .matrix.rows["CODEC-RT"].state=="partial-profile"' .build/merged.json >/dev/null
@@ -97,9 +100,9 @@ cat observations.json
 exit 1
 EOF
 chmod +x emit.sh
-pin=$("$bin" pins | jq -r '.["hello.behavior"]')
+pin=$("$bin" pins --json | jq -r '.["hello.behavior"]')
 jq --arg pin "$pin" '.requires={"hello.behavior":{kind:"tested",pin:$pin}} | .matrix.required=["HELLO-01"]' config/profiles/local.json > config/profiles/cases_rc.json
-"$bin" approve cases_rc >/dev/null
+"$bin" approve cases_rc --reason "matrix cases_rc setup" >/dev/null
 jq '.cases[0].status="failed" | .cases[0].message="expected World"' <<< "$base" > observations.json
 if "$bin" verify cases_rc > check.log 2>&1; then exit 1; fi
 file=".build/evidence/$(cat .build/evidence/latest-cases_rc)/report.json"
@@ -112,7 +115,7 @@ echo "fatal crash" >&2
 exit 2
 EOF
 chmod +x emit.sh
-"$bin" approve cases_rc >/dev/null
+"$bin" approve cases_rc --reason "matrix cases_rc crash" >/dev/null
 if "$bin" verify cases_rc >/dev/null 2>&1; then exit 1; fi
 file=".build/evidence/$(cat .build/evidence/latest-cases_rc)/report.json"
 jq -e '.tasks["hello.behavior"].outcome=="tool-error" and (.tasks["hello.behavior"].reason | contains("fatal crash"))' "$file" >/dev/null
@@ -125,29 +128,35 @@ cp "$root/config/matrix.json" config/matrix.json
 cp "$root/config/inventories/hello.json" config/inventories/hello.json
 cp "$root/config/tasks/hello.behavior.json" config/tasks/hello.behavior.json
 : > config/retired.jsonl
+: > config/approvals.jsonl
 cp "$root/config/profiles/local.json" config/profiles/local.json
 rm -f config/profiles/matrix.json config/profiles/vectors.json config/profiles/cases_rc.json config/profiles/release.json
-"$bin" approve local >/dev/null
+"$bin" approve local --reason "baseline approve" >/dev/null
 git add config examples src
 git commit -qm "baseline"
 
-"$bin" require add HELLO-03 "Temporary row"
+"$bin" enroll HELLO-03 "Temporary row"
 "$bin" retire HELLO-02 >/dev/null
 "$bin" retire HELLO-03 >/dev/null
-"$bin" approve local >/dev/null
+"$bin" approve local --reason "retire HELLO-02 and HELLO-03" >/dev/null
 "$bin" check registry --json | jq -e '.ok == true and (.drift | length) > 0' >/dev/null
 "$bin" check --json | jq -e '.ok == true and .project.git_head == true' >/dev/null
 
-git add config/matrix.json config/retired.jsonl config/profiles/local.json
+git add config/matrix.json config/retired.jsonl config/approvals.jsonl config/profiles/local.json
 git commit -qm "retired two"
 
 jq '.requirements |= map(select(.id != "HELLO-01"))' config/matrix.json > mtmp && mv mtmp config/matrix.json
-"$bin" approve local >/dev/null
+"$bin" approve local --reason "post-vanish approve" >/dev/null
 if "$bin" check registry > check.log 2>&1; then exit 1; fi
 grep -q 'vanished without retirement' check.log
 
-git checkout -- config/matrix.json config/retired.jsonl config/profiles/local.json
+git checkout -- config/matrix.json config/retired.jsonl config/approvals.jsonl config/profiles/local.json
 printf '{"id":"HELLO-FAKE","title":"tampered","retired_after":"%064d"}\n' 0 > config/retired.jsonl
 if "$bin" check registry > check.log 2>&1; then exit 1; fi
 grep -q 'tombstones were edited' check.log
+
+git checkout -- config/retired.jsonl
+printf '{"schema":1,"approved_at":"2026-01-01T00:00:00Z","profile":"local","reason":"tampered","tasks":{}}\n' > config/approvals.jsonl
+if "$bin" check registry > check.log 2>&1; then exit 1; fi
+grep -q 'MC205' check.log
 echo "cases.sh exit-code and modular git registry checks passed."

@@ -48,7 +48,11 @@ void repin() {
 
 string messages(const std::vector<Problem>& problems) {
     string out;
-    for (const auto& problem : problems) out += problem.where + ": " + problem.what + "\n";
+    for (const auto& problem : problems) {
+        out += problem.where + ": [" + problem.code + "] " + problem.what + "\n";
+        for (const auto& note : problem.notes) out += "  note: " + note + "\n";
+        if (!problem.repro.empty()) out += "  repro: " + problem.repro + "\n";
+    }
     return out;
 }
 
@@ -57,11 +61,11 @@ int selftest() {
     int failed = 0;
 
     auto run_mod = [&](const string& name, const string& mod, const std::function<void()>& mutate,
-                       bool repin_after, const string& needle) {
-        const string pattern = (fs::temp_directory_path() / "mathcheck-selftest-XXXXXX").string();
+                       bool repin_after, const string& needle, const string& forbid = "") {
+        const string pattern = (fs::temp_directory_path() / "tddmathcheck-selftest-XXXXXX").string();
         std::vector<char> buffer(pattern.begin(), pattern.end());
         buffer.push_back('\0');
-        if (!mkdtemp(buffer.data())) throw runtime_error("cannot create fixture directory");
+        if (!mkdtemp(buffer.data())) throw InternalError("MC501", "cannot create fixture directory");
         const fs::path dir(buffer.data());
         bool ok = false;
         string seen;
@@ -72,6 +76,7 @@ int selftest() {
             if (repin_after) repin();
             seen = messages(run_checks(mod).problems);
             ok = needle.empty() ? seen.empty() : seen.contains(needle);
+            if (ok && !forbid.empty() && seen.contains(forbid)) ok = false;
         } catch (const std::exception& e) {
             seen = string("exception: ") + e.what();
             ok = false;
@@ -81,15 +86,18 @@ int selftest() {
         std::cout << (ok ? "  ok    " : "  FAIL  ") << name;
         if (!ok) {
             std::cout << "   expected " << (needle.empty() ? "no problem" : "\"" + needle + "\"");
+            if (!forbid.empty()) std::cout << " without \"" << forbid << "\"";
             if (!seen.empty()) std::cout << "\n        got: " << seen;
             ++failed;
         }
         std::cout << "\n";
     };
     auto run = [&](const string& name, const std::function<void()>& mutate, bool repin_after,
-                   const string& needle) { run_mod(name, "", mutate, repin_after, needle); };
+                   const string& needle, const string& forbid = "") {
+        run_mod(name, "", mutate, repin_after, needle, forbid);
+    };
 
-    std::cout << "mathcheck " MATHCHECK_VERSION << "  selftest\n";
+    std::cout << "tddmathcheck " TDDMATHCHECK_VERSION << "  selftest\n";
     std::cout << "coherence checks against embedded fixtures\n";
 
     run("valid fixture passes", {}, true, "");
@@ -119,7 +127,7 @@ int selftest() {
     run("stale catalog pin", [] {
         put("config/matrix.json",
             R"({"schema":1,"requirements":[{"id":"R-1","title":"one"}],"columns":{"ob":{"inventory":"inv.json"}},"extra":1})");
-    }, false, "unapproved requirement catalog");
+    }, false, "requirement catalog pin mismatch", "approve");
     run("adapter missing", [] {
         fs::remove("config/adapters/cases.sh");
     }, false, "no adapter");
@@ -159,8 +167,24 @@ int selftest() {
         put("sub.sh", "#!/bin/sh\necho changed\n");
     }, false, "");
     run_mod("module isolation: version catches mismatch", "version", [] {
-        put("mathcheck.json", R"({"schema":1,"tool":"mathcheck","version":"0.0.0"})");
-    }, false, "template was generated for mathcheck 0.0.0");
+        put("tddmathcheck.json", R"({"schema":1,"tool":"tddmathcheck","version":"0.0.0"})");
+    }, false, "template was generated for tddmathcheck 0.0.0");
+    run("contract pin mismatch omits approve hint", [] {
+        put("inv.json", R"({"scope":"m","cases":[{"id":"c1","requirements":["R-1"]},{"id":"c2","requirements":["R-1"]}]})");
+    }, false, "MC301", "approve");
+    run("cases task requires cases.jq contract", [] {
+        Json job = base_task();
+        job["contracts"] = {"inv.json"};
+        put("config/tasks/ob.json", job.dump(2));
+    }, true, "cases task must declare config/adapters/cases.jq in contracts");
+    run("contract and subject overlap rejected", [] {
+        Json job = base_task();
+        job["contracts"].push_back("sub.sh");
+        put("config/tasks/ob.json", job.dump(2));
+    }, true, "declared in both contracts and subjects");
+    run("invalid approval audit log entry rejected", [] {
+        put("config/approvals.jsonl", "{\"schema\":1,\"profile\":\"p\",\"reason\":\"\"}\n");
+    }, false, "MC205");
 
     std::cout << (failed == 0 ? "selftest: ok\n" : "selftest: FAILED\n");
     return failed == 0 ? 0 : 1;

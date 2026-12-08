@@ -1,23 +1,24 @@
-MATHCHECK ?= $(if $(wildcard ./bin/mathcheck),./bin/mathcheck,mathcheck)
-PROFILE   ?= local
+TDDMATHCHECK ?= $(if $(wildcard ./bin/tddmathcheck),./bin/tddmathcheck,tddmathcheck)
+PROFILE      ?= local
 .DEFAULT_GOAL := all
-.PHONY: all check verify gate doc clean
+.PHONY: all check verify gate scope doc clean
 
 all: check
 
 check:
-	@$(MATHCHECK) check $(MODULE) $(if $(STRICT),--strict,) $(if $(JSON),--json,)
+	@$(TDDMATHCHECK) check $(MODULE) $(if $(STRICT),--strict,) $(if $(JSON),--json,)
 
 verify:
-	@status=0; $(MATHCHECK) verify $(PROFILE) || status=$$?; \
-	 $(MATHCHECK) report $(PROFILE) "$$status" || exit 2; exit $$status
+	@$(TDDMATHCHECK) verify $(PROFILE) $(if $(JSON),--json,)
 
 gate:
-	@$(MATHCHECK) gate $(PROFILE) $(if $(JSON),--json,)
+	@$(TDDMATHCHECK) gate $(PROFILE) $(if $(JSON),--json,)
+
+scope:
+	@$(TDDMATHCHECK) scope $(PROFILE) $(if $(JSON),--json,)
 
 doc:
-	@status=0; $(MATHCHECK) verify $(PROFILE) || status=$$?; \
-	 $(MATHCHECK) report $(PROFILE) "$$status" || exit 2; \
+	@status=0; $(TDDMATHCHECK) verify $(PROFILE) || status=$$?; \
 	 mkdir -p .build && typst compile App.typ .build/specification.pdf || exit 2; exit $$status
 
 clean:

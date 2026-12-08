@@ -35,7 +35,7 @@ jobs:
           make check
           make
           make test
-          make test-san
+          make sanitize
       - name: Check byte-for-byte reproducibility
         run: |
           r1=$(mktemp -d)
@@ -44,5 +44,5 @@ jobs:
           cp -a Makefile src config template tools third_party App.typ "$r2/"
           make -s -C "$r1" build
           make -s -C "$r2" build
-          cmp -s "$r1/.build/mathcheck" "$r2/.build/mathcheck"
+          cmp -s "$r1/.build/tddmathcheck" "$r2/.build/tddmathcheck"
           rm -rf "$r1" "$r2"

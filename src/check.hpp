@@ -11,18 +11,13 @@
 #include <string_view>
 #include <utility>
 
-template <typename... Args>
-inline string cat_str(Args&&... args) {
-    string out;
-    (out.append(std::forward<Args>(args)), ...);
-    return out;
-}
-
 struct Problem {
+    string code;
     string module;
     string where;
     string what;
-    string hint;
+    std::vector<string> notes;
+    string repro;
 };
 
 struct Notice {
@@ -47,6 +42,7 @@ struct CheckContext {
     std::map<string, string> task_errors;
     string catalog_file = "config/matrix.json";
     string retired_file = "config/retired.jsonl";
+    string approvals_file = "config/approvals.jsonl";
     bool has_declared_matrix = false;
     bool registry_disagreed = false;
     Json catalog = Json::object();
@@ -62,6 +58,8 @@ struct CheckContext {
     size_t required_count = 0;
     bool capability_incomplete = false;
     bool has_unreferenced = false;
+    bool has_git_repo = false;
+    string git_repo_prefix;
     bool has_git_head = false;
 };
 
@@ -112,7 +110,7 @@ inline bool is_hex64(const string& s) {
 
 inline Probe run_probe(const fs::path& script, unsigned seconds) {
     Probe result;
-    string pattern = (fs::temp_directory_path() / "mathcheck-probe-XXXXXX").string();
+    string pattern = (fs::temp_directory_path() / "tddmathcheck-probe-XXXXXX").string();
     std::vector<char> buffer(pattern.begin(), pattern.end());
     buffer.push_back('\0');
     if (!mkdtemp(buffer.data())) return result;
@@ -244,24 +242,36 @@ inline void prepare_context(CheckContext& ctx) {
             }
         }
     }
+
+    string repo_prefix;
+    if (!executable("git").empty() && run_capture("git rev-parse --show-prefix", repo_prefix) == 0) {
+        ctx.has_git_repo = true;
+        ctx.git_repo_prefix = trim_newlines(repo_prefix);
+    }
 }
 
 inline void check_version(CheckReport& rep) {
-    if (!fs::exists("mathcheck.json")) return;
+    if (!fs::exists("tddmathcheck.json")) return;
     try {
-        const Json declared = Json::parse(read_file("mathcheck.json"));
+        const Json declared = Json::parse(read_file("tddmathcheck.json"));
         if (declared.value("schema", 0) != 1) {
-            rep.problems.push_back({"version", "mathcheck.json", "schema must be 1", ""});
+            rep.problems.push_back({"MC104", "version", "tddmathcheck.json", "schema must be 1", {}, ""});
+            return;
+        }
+        const string tool = declared.value("tool", string{});
+        if (!tool.empty() && tool != "tddmathcheck") {
+            rep.problems.push_back({"MC104", "version", "tddmathcheck.json",
+                                    "manifest tool must be 'tddmathcheck', got '" + tool + "'", {}, ""});
             return;
         }
         const string want = declared.value("version", string{});
-        if (!want.empty() && want != MATHCHECK_VERSION) {
-            rep.problems.push_back({"version", "mathcheck.json",
-                                    "template was generated for mathcheck " + want + ", this is " + MATHCHECK_VERSION,
-                                    "upgrade or install matching mathcheck version"});
+        if (!want.empty() && want != TDDMATHCHECK_VERSION) {
+            rep.problems.push_back({"MC104", "version", "tddmathcheck.json",
+                                    "template was generated for tddmathcheck " + want + ", this is " + TDDMATHCHECK_VERSION,
+                                    {"upgrade or install matching tddmathcheck version"}, ""});
         }
     } catch (const std::exception& e) {
-        rep.problems.push_back({"version", "mathcheck.json", e.what(), ""});
+        rep.problems.push_back({"MC104", "version", "tddmathcheck.json", e.what(), {}, ""});
     }
 }
 
@@ -369,14 +379,63 @@ inline void compute_head_drift(CheckReport& rep, const string& repo_prefix, cons
 inline void check_registry(CheckReport& rep) {
     auto& ctx = rep.ctx;
     if (ctx.registry_disagreed) {
-        rep.problems.push_back({"registry", "config/profiles", "profiles disagree on the requirement registry",
-                                "align matrix.file and matrix.retired across all profiles"});
+        rep.problems.push_back({"MC201", "registry", "config/profiles",
+                                "profiles disagree on the requirement registry",
+                                {"align matrix.file and matrix.retired across all profiles"}, ""});
         return;
     }
+
+    string cur_approvals;
+    if (fs::exists(ctx.approvals_file)) {
+        try {
+            cur_approvals = read_file(ctx.approvals_file);
+            std::istringstream lines(cur_approvals);
+            size_t lineno = 0;
+            for (string line; std::getline(lines, line);) {
+                ++lineno;
+                if (line.find_first_not_of(" \t\r") == string::npos) continue;
+                try {
+                    const Json entry = Json::parse(line);
+                    if (!entry.is_object() || entry.value("schema", 0) != 1 ||
+                        entry.value("approved_at", string{}).empty() ||
+                        entry.value("profile", string{}).empty() ||
+                        entry.value("reason", string{}).find_first_not_of(" \t\r\n") == string::npos ||
+                        !entry.contains("tasks") || !entry.at("tasks").is_object()) {
+                        rep.problems.push_back({"MC205", "registry", ctx.approvals_file,
+                                                "invalid approval entry at line " + std::to_string(lineno), {}, ""});
+                    } else {
+                        identifier(entry.at("profile").get<string>());
+                    }
+                } catch (const std::exception& e) {
+                    rep.problems.push_back({"MC205", "registry", ctx.approvals_file,
+                                            "invalid approval entry at line " + std::to_string(lineno) + ": " + e.what(),
+                                            {}, ""});
+                }
+            }
+        } catch (const std::exception& e) {
+            rep.problems.push_back({"MC205", "registry", ctx.approvals_file, e.what(), {}, ""});
+        }
+    }
+
+    if (ctx.has_git_repo) {
+        string prev_approvals;
+        if (git_show_head(ctx.git_repo_prefix, ctx.approvals_file, prev_approvals) && !prev_approvals.empty()) {
+            if (!cur_approvals.starts_with(prev_approvals)) {
+                rep.problems.push_back({"MC205", "registry", ctx.approvals_file,
+                                        "approval audit log entries were edited, reordered or removed",
+                                        {"restore existing lines of " + ctx.approvals_file + " from HEAD"},
+                                        "git checkout -- " + ctx.approvals_file});
+            } else if (cur_approvals != prev_approvals) {
+                rep.notices.push_back({"registry", ctx.approvals_file, "drift vs HEAD: appended approval entry"});
+            }
+        }
+    }
+
     if (!ctx.has_declared_matrix && !fs::exists(ctx.catalog_file)) return;
 
     if (ctx.catalog_file.empty() || !fs::exists(ctx.catalog_file)) {
-        rep.problems.push_back({"registry", "config/profiles", "missing requirement catalog: " + ctx.catalog_file, ""});
+        rep.problems.push_back({"MC201", "registry", "config/profiles",
+                                "missing requirement catalog: " + ctx.catalog_file, {}, ""});
         return;
     }
 
@@ -386,7 +445,7 @@ inline void check_registry(CheckReport& rep) {
         if (catalog.value("schema", 0) != 1 || !catalog.contains("requirements") ||
             !catalog.at("requirements").is_array() || !catalog.contains("columns") ||
             !catalog.at("columns").is_object()) {
-            rep.problems.push_back({"registry", ctx.catalog_file, "invalid requirement catalog shape", ""});
+            rep.problems.push_back({"MC202", "registry", ctx.catalog_file, "invalid requirement catalog shape", {}, ""});
             return;
         }
         for (const auto& row : catalog.at("requirements")) {
@@ -394,15 +453,15 @@ inline void check_registry(CheckReport& rep) {
                 const string id = row.at("id").get<string>();
                 identifier(id);
                 if (!live.insert(id).second)
-                    rep.problems.push_back({"registry", ctx.catalog_file, "duplicate row " + id, ""});
+                    rep.problems.push_back({"MC202", "registry", ctx.catalog_file, "duplicate row " + id, {}, ""});
                 if (row.at("title").get<string>().empty())
-                    rep.problems.push_back({"registry", ctx.catalog_file, "empty title for row " + id, ""});
+                    rep.problems.push_back({"MC202", "registry", ctx.catalog_file, "empty title for row " + id, {}, ""});
             } catch (const std::exception& e) {
-                rep.problems.push_back({"registry", ctx.catalog_file, e.what(), ""});
+                rep.problems.push_back({"MC202", "registry", ctx.catalog_file, e.what(), {}, ""});
             }
         }
     } catch (const std::exception& e) {
-        rep.problems.push_back({"registry", ctx.catalog_file, e.what(), ""});
+        rep.problems.push_back({"MC202", "registry", ctx.catalog_file, e.what(), {}, ""});
         return;
     }
 
@@ -424,42 +483,43 @@ inline void check_registry(CheckReport& rep) {
                     const string title = entry.at("title").get<string>();
                     const string after = entry.at("retired_after").get<string>();
                     if (title.empty() || !is_hex64(after)) {
-                        rep.problems.push_back({"registry", ctx.retired_file,
-                                                "invalid tombstone at line " + std::to_string(lineno), ""});
+                        rep.problems.push_back({"MC203", "registry", ctx.retired_file,
+                                                "invalid tombstone at line " + std::to_string(lineno), {}, ""});
                     }
                     if (!gone.insert(id).second) {
-                        rep.problems.push_back({"registry", ctx.retired_file, "duplicate tombstone " + id, ""});
+                        rep.problems.push_back({"MC203", "registry", ctx.retired_file,
+                                                "duplicate tombstone " + id, {}, ""});
                     }
                 } catch (const std::exception& e) {
-                    rep.problems.push_back({"registry", ctx.retired_file,
-                                            "invalid tombstone at line " + std::to_string(lineno) + ": " + e.what(), ""});
+                    rep.problems.push_back({"MC203", "registry", ctx.retired_file,
+                                            "invalid tombstone at line " + std::to_string(lineno) + ": " + e.what(),
+                                            {}, ""});
                 }
             }
         } catch (const std::exception& e) {
-            rep.problems.push_back({"registry", ctx.retired_file, e.what(), ""});
+            rep.problems.push_back({"MC203", "registry", ctx.retired_file, e.what(), {}, ""});
         }
     }
 
     std::set<string> both;
     std::ranges::set_intersection(live, gone, std::inserter(both, both.end()));
     if (!both.empty()) {
-        rep.problems.push_back({"registry", ctx.catalog_file, "both live and retired: " + join_set(both),
-                                "remove retired ID from live catalog or create a new ID"});
+        rep.problems.push_back({"MC203", "registry", ctx.catalog_file, "both live and retired: " + join_set(both),
+                                {"remove retired ID from live catalog or create a new ID"}, ""});
     }
 
-    string repo_prefix;
-    if (!executable("git").empty() && run_capture("git rev-parse --show-prefix", repo_prefix) == 0) {
-        repo_prefix = trim_newlines(repo_prefix);
+    if (ctx.has_git_repo) {
         string prev_catalog;
-        if (git_show_head(repo_prefix, ctx.catalog_file, prev_catalog) && !prev_catalog.empty()) {
+        if (git_show_head(ctx.git_repo_prefix, ctx.catalog_file, prev_catalog) && !prev_catalog.empty()) {
             ctx.has_git_head = true;
             string prev_retired;
-            if (!ctx.retired_file.empty()) git_show_head(repo_prefix, ctx.retired_file, prev_retired);
+            if (!ctx.retired_file.empty()) git_show_head(ctx.git_repo_prefix, ctx.retired_file, prev_retired);
 
             if (!cur_retired.starts_with(prev_retired)) {
-                rep.problems.push_back({"registry", ctx.retired_file,
+                rep.problems.push_back({"MC203", "registry", ctx.retired_file,
                                         "approved tombstones were edited, reordered or removed",
-                                        "restore existing lines of " + ctx.retired_file + " from HEAD"});
+                                        {"restore existing lines of " + ctx.retired_file + " from HEAD"},
+                                        "git checkout -- " + ctx.retired_file});
             }
 
             try {
@@ -479,13 +539,14 @@ inline void check_registry(CheckReport& rep) {
                 std::set<string> lost;
                 std::ranges::set_difference(before, now, std::inserter(lost, lost.end()));
                 if (!lost.empty()) {
-                    rep.problems.push_back({"registry", ctx.catalog_file,
+                    rep.problems.push_back({"MC204", "registry", ctx.catalog_file,
                                             "requirement id vanished without retirement: " + join_set(lost),
-                                            "restore from HEAD and use: mathcheck retire <id>"});
+                                            {"restore from HEAD and use: tddmathcheck retire <id>"}, ""});
                 }
-                compute_head_drift(rep, repo_prefix, prev_cat, prev_gone);
+                compute_head_drift(rep, ctx.git_repo_prefix, prev_cat, prev_gone);
             } catch (const std::exception& e) {
-                rep.problems.push_back({"registry", ctx.catalog_file, string("HEAD comparison failed: ") + e.what(), ""});
+                rep.problems.push_back({"MC202", "registry", ctx.catalog_file,
+                                        string("HEAD comparison failed: ") + e.what(), {}, ""});
             }
         }
     }
@@ -498,49 +559,49 @@ inline void validate_inventory_static(CheckReport& rep, const string& where, con
         const Json inv = load_doc(inv_path);
         const string expected_scope = job.at("params").at("scope").get<string>();
         if (inv.at("scope").get<string>() != expected_scope) {
-            rep.problems.push_back({"tasks", where,
+            rep.problems.push_back({"MC207", "tasks", where,
                                     "inventory scope mismatch: expected " + expected_scope + ", got " +
                                         inv.at("scope").get<string>(),
-                                    ""});
+                                    {}, ""});
         }
         if (!inv.at("cases").is_array()) {
-            rep.problems.push_back({"tasks", inv_path, "cases must be an array", ""});
+            rep.problems.push_back({"MC207", "tasks", inv_path, "cases must be an array", {}, ""});
             return;
         }
         std::set<string> seen_cases;
         for (const auto& item : inv.at("cases")) {
             const string cid = item.at("id").get<string>();
             if (cid.empty())
-                rep.problems.push_back({"tasks", inv_path, "empty case id", ""});
+                rep.problems.push_back({"MC207", "tasks", inv_path, "empty case id", {}, ""});
             else if (!seen_cases.insert(cid).second)
-                rep.problems.push_back({"tasks", inv_path, "duplicate case id: " + cid, ""});
+                rep.problems.push_back({"MC207", "tasks", inv_path, "duplicate case id: " + cid, {}, ""});
             auto reqs = distinct_names(item.at("requirements"));
             if (reqs.empty()) {
-                rep.problems.push_back({"tasks", inv_path, "case has empty requirements: " + cid, ""});
+                rep.problems.push_back({"MC207", "tasks", inv_path, "case has empty requirements: " + cid, {}, ""});
             }
             if (ctx.catalog_valid) {
                 for (const auto& req_id : reqs) {
                     if (ctx.retired_ids.contains(req_id)) {
-                        rep.problems.push_back({"tasks", inv_path,
+                        rep.problems.push_back({"MC207", "tasks", inv_path,
                                                 cat_str("case ", cid, " binds retired requirement ", req_id),
-                                                "remove binding or replace with an active requirement"});
+                                                {"remove binding or replace with an active requirement"}, ""});
                     } else if (!ctx.live_ids.contains(req_id)) {
-                        rep.problems.push_back({"tasks", inv_path,
+                        rep.problems.push_back({"MC207", "tasks", inv_path,
                                                 cat_str("case ", cid, " binds unknown requirement ", req_id),
-                                                cat_str("add requirement with: mathcheck require add ", req_id, " <title>")});
+                                                {cat_str("enroll requirement with: tddmathcheck enroll ", req_id, " <title>")}, ""});
                     }
                 }
             }
         }
     } catch (const std::exception& e) {
-        rep.problems.push_back({"tasks", inv_path, string("invalid inventory: ") + e.what(), ""});
+        rep.problems.push_back({"MC207", "tasks", inv_path, string("invalid inventory: ") + e.what(), {}, ""});
     }
 }
 
 inline void check_tasks(CheckReport& rep) {
     auto& ctx = rep.ctx;
     for (const auto& [key, err] : ctx.task_errors) {
-        rep.problems.push_back({"tasks", "config/tasks/" + key + ".json", err, ""});
+        rep.problems.push_back({"MC206", "tasks", "config/tasks/" + key + ".json", err, {}, ""});
     }
     for (const auto& [key, job] : ctx.tasks) {
         const string where = "config/tasks/" + key + ".json";
@@ -551,19 +612,29 @@ inline void check_tasks(CheckReport& rep) {
         try {
             const fs::path adp = adapter(job);
             if (!fs::exists(adp))
-                rep.problems.push_back({"tasks", where, "no adapter " + adp.string(), ""});
+                rep.problems.push_back({"MC206", "tasks", where, "no adapter " + adp.string(), {}, ""});
+            std::set<string> contract_set;
+            for (const auto& c : job.at("contracts")) contract_set.insert(c.get<string>());
+            for (const auto& s : job.at("subjects")) {
+                const string sp = s.get<string>();
+                if (contract_set.contains(sp)) {
+                    rep.problems.push_back({"MC206", "tasks", where,
+                                            "path declared in both contracts and subjects: " + sp, {}, ""});
+                }
+            }
             for (const auto& item : declared_inputs(job)) {
                 const string file = item.get<string>();
                 relative_file(file);
                 if (!fs::exists(file))
-                    rep.problems.push_back({"tasks", where, "missing input " + file, ""});
+                    rep.problems.push_back({"MC206", "tasks", where, "missing input " + file, {}, ""});
             }
             const auto& params = job.at("params");
             for (const char* name_of : {"entry", "dir", "inventory", "model"}) {
                 if (!params.contains(name_of)) continue;
                 const string value = params.at(name_of).get<string>();
                 if (!fs::exists(value))
-                    rep.problems.push_back({"tasks", where, string("params.") + name_of + " does not exist: " + value, ""});
+                    rep.problems.push_back({"MC206", "tasks", where,
+                                            string("params.") + name_of + " does not exist: " + value, {}, ""});
             }
             if (params.contains("claim")) {
                 const string claim = params.at("claim").get<string>();
@@ -573,32 +644,126 @@ inline void check_tasks(CheckReport& rep) {
                 if (!path_like && params.contains("dir"))
                     resolved = fs::path(params.at("dir").get<string>()) / (claim + ".v");
                 if (!fs::exists(resolved))
-                    rep.problems.push_back({"tasks", where, "params.claim does not exist: " + resolved.string(), ""});
+                    rep.problems.push_back({"MC206", "tasks", where,
+                                            "params.claim does not exist: " + resolved.string(), {}, ""});
             }
             if (params.contains("units") && params.contains("dir")) {
                 for (const auto& unit : params.at("units")) {
                     const fs::path file = fs::path(params.at("dir").get<string>()) / (unit.get<string>() + ".v");
                     if (!fs::exists(file))
-                        rep.problems.push_back({"tasks", where, "missing unit " + file.string(), ""});
+                        rep.problems.push_back({"MC206", "tasks", where, "missing unit " + file.string(), {}, ""});
                 }
             }
             if (job.at("backend") == "cases") {
+                if (!contract_set.contains("config/adapters/cases.jq")) {
+                    rep.problems.push_back({"MC206", "tasks", where,
+                                            "cases task must declare config/adapters/cases.jq in contracts",
+                                            {"add config/adapters/cases.jq to contracts in " + where}, ""});
+                }
                 if (!params.contains("inventory") || !params.contains("scope")) {
-                    rep.problems.push_back({"tasks", where, "cases task must declare params.inventory and params.scope", ""});
+                    rep.problems.push_back({"MC206", "tasks", where,
+                                            "cases task must declare params.inventory and params.scope", {}, ""});
                 } else {
                     const string inv_path = params.at("inventory").get<string>();
-                    const auto& contracts = job.at("contracts");
-                    if (!std::ranges::any_of(contracts, [&](const auto& c) { return c == inv_path; })) {
-                        rep.problems.push_back({"tasks", where, "inventory must be an approved contract",
-                                                cat_str("add ", inv_path, " to contracts in ", where)});
+                    if (!contract_set.contains(inv_path)) {
+                        rep.problems.push_back({"MC206", "tasks", where, "inventory must be an approved contract",
+                                                {cat_str("add ", inv_path, " to contracts in ", where)}, ""});
                     }
                     if (fs::exists(inv_path)) validate_inventory_static(rep, where, job, inv_path);
                 }
             }
         } catch (const std::exception& e) {
-            rep.problems.push_back({"tasks", where, e.what(), ""});
+            rep.problems.push_back({"MC206", "tasks", where, e.what(), {}, ""});
         }
     }
+}
+
+inline std::string_view pin_file_role(const Json& job, const string& path) {
+    if (path.starts_with("config/tasks/")) return "task";
+    if (path == adapter(job).generic_string()) return "adapter";
+    return "contract";
+}
+
+inline std::vector<string> detect_contract_changes(const CheckContext& ctx, const string& prof_name,
+                                                   const string& key, const Json& job, const string& approved_pin) {
+    std::vector<string> notes;
+    try {
+        const Json cur = contract_file_hashes(job);
+
+        // 1. Check latest approvals.jsonl snapshot matching the currently approved pin.
+        if (fs::exists(ctx.approvals_file)) {
+            Json matched_files;
+            std::istringstream lines(read_file(ctx.approvals_file));
+            for (string line; std::getline(lines, line);) {
+                if (line.find_first_not_of(" \t\r") == string::npos) continue;
+                try {
+                    const Json entry = Json::parse(line);
+                    if (entry.value("profile", string{}) == prof_name && entry.contains("tasks") &&
+                        entry.at("tasks").contains(key)) {
+                        const auto& t = entry.at("tasks").at(key);
+                        if (t.value("new_pin", string{}) == approved_pin && t.contains("files") &&
+                            t.at("files").is_object()) {
+                            matched_files = t.at("files");
+                        }
+                    }
+                } catch (const std::exception&) {
+                    continue;
+                }
+            }
+            if (matched_files.is_object()) {
+                for (const auto& [path, h] : cur.items()) {
+                    if (!matched_files.contains(path) || matched_files.at(path) != h)
+                        notes.push_back(cat_str("modified ", pin_file_role(job, path), " '", path, "'"));
+                }
+                for (const auto& [path, h] : matched_files.items()) {
+                    (void)h;
+                    if (!cur.contains(path))
+                        notes.push_back(cat_str("removed ", pin_file_role(job, path), " '", path, "'"));
+                }
+                if (!notes.empty()) return notes;
+            }
+        }
+
+        // 2. Check latest verification run report if its pin matches the currently approved pin.
+        const fs::path latest_file = runs_dir() / ("latest-" + prof_name);
+        if (fs::exists(latest_file)) {
+            string run_id = read_file(latest_file);
+            while (!run_id.empty() && (run_id.back() == '\n' || run_id.back() == '\r')) run_id.pop_back();
+            const fs::path rep_file = runs_dir() / run_id / "report.json";
+            if (fs::exists(rep_file)) {
+                const Json saved = Json::parse(read_file(rep_file));
+                if (saved.contains("tasks") && saved.at("tasks").contains(key)) {
+                    const Json& old = saved.at("tasks").at(key);
+                    if (old.value("pin", string{}) == approved_pin && old.contains("identity") &&
+                        old.at("identity").is_object()) {
+                        const Json& old_id = old.at("identity");
+                        const string task_path = "config/tasks/" + key + ".json";
+                        if (old_id.value("task", string{}) != sha256(job.dump()))
+                            notes.push_back(cat_str("modified task '", task_path, "'"));
+                        const Json& old_files = old_id.at("files");
+                        for (const auto& [path, h] : cur.items()) {
+                            if (path == task_path) continue;
+                            if (!old_files.contains(path) || old_files.at(path) != h)
+                                notes.push_back(cat_str("modified ", pin_file_role(job, path), " '", path, "'"));
+                        }
+                        if (!notes.empty()) return notes;
+                    }
+                }
+            }
+        }
+
+        // 3. Fall back to Git HEAD comparison when available.
+        if (ctx.has_git_repo) {
+            for (const auto& [path, h] : cur.items()) {
+                string prev;
+                if (git_show_head(ctx.git_repo_prefix, path, prev) && h.get<string>() != sha256(prev))
+                    notes.push_back(cat_str("modified ", pin_file_role(job, path), " '", path, "'"));
+            }
+        }
+    } catch (const std::exception&) {
+        return notes;
+    }
+    return notes;
 }
 
 inline void check_policies(CheckReport& rep) {
@@ -606,41 +771,41 @@ inline void check_policies(CheckReport& rep) {
 
     if (ctx.catalog_valid) {
         for (const auto& [col, decl] : ctx.catalog.at("columns").items()) {
-            const string where = ctx.catalog_file + " → " + col;
+            const string where = ctx.catalog_file;
             if (!ctx.tasks.contains(col)) {
                 if (!ctx.task_errors.contains(col))
-                    rep.problems.push_back({"policies", ctx.catalog_file, "matrix column has no task: " + col, ""});
+                    rep.problems.push_back({"MC208", "policies", where, "matrix column has no task: " + col, {}, ""});
                 continue;
             }
             const Json& job = ctx.tasks.at(col);
             if (job.at("backend") == "cases") {
                 if (!decl.contains("inventory") || decl.contains("requirements")) {
-                    rep.problems.push_back({"policies", where, "cases column must bind via inventory only", ""});
+                    rep.problems.push_back({"MC208", "policies", where, col + ": cases column must bind via inventory only", {}, ""});
                     continue;
                 }
                 const string inventory = decl.at("inventory").get<string>();
                 const auto& contracts = job.at("contracts");
                 if (!std::ranges::any_of(contracts, [&](const auto& c) { return c == inventory; }))
-                    rep.problems.push_back({"policies", where, col + ": inventory must be an approved contract", ""});
+                    rep.problems.push_back({"MC208", "policies", where, col + ": inventory must be an approved contract", {}, ""});
                 if (!job.at("params").contains("inventory") || job.at("params").at("inventory") != inventory)
-                    rep.problems.push_back({"policies", where, col + ": params.inventory must name the same file", ""});
+                    rep.problems.push_back({"MC208", "policies", where, col + ": params.inventory must name the same file", {}, ""});
             } else {
                 if (decl.contains("inventory") || !decl.contains("requirements")) {
-                    rep.problems.push_back({"policies", where, col + ": invalid or absent bindings", ""});
+                    rep.problems.push_back({"MC208", "policies", where, col + ": invalid or absent bindings", {}, ""});
                     continue;
                 }
                 try {
                     auto bindings = distinct_names(decl.at("requirements"));
                     if (bindings.empty())
-                        rep.problems.push_back({"policies", where, col + ": empty bindings", ""});
+                        rep.problems.push_back({"MC208", "policies", where, col + ": empty bindings", {}, ""});
                     for (const auto& req_id : bindings) {
                         if (ctx.retired_ids.contains(req_id))
-                            rep.problems.push_back({"policies", where, cat_str(col, " binds retired requirement ", req_id), ""});
+                            rep.problems.push_back({"MC208", "policies", where, cat_str(col, " binds retired requirement ", req_id), {}, ""});
                         else if (!ctx.live_ids.contains(req_id))
-                            rep.problems.push_back({"policies", where, cat_str(col, " binds unknown requirement ", req_id), ""});
+                            rep.problems.push_back({"MC208", "policies", where, cat_str(col, " binds unknown requirement ", req_id), {}, ""});
                     }
                 } catch (const std::exception& e) {
-                    rep.problems.push_back({"policies", where, e.what(), ""});
+                    rep.problems.push_back({"MC208", "policies", where, col + ": " + e.what(), {}, ""});
                 }
             }
         }
@@ -649,18 +814,17 @@ inline void check_policies(CheckReport& rep) {
     for (const auto& [name, p] : ctx.profiles) {
         const string where = "config/profiles/" + name + ".json";
         if (p.value("schema", 0) != 1)
-            rep.problems.push_back({"policies", where, "schema must be 1", ""});
+            rep.problems.push_back({"MC208", "policies", where, "schema must be 1", {}, ""});
         if (!p.contains("requires") || !p.at("requires").is_object()) {
-            rep.problems.push_back({"policies", where, "requires must be an object", ""});
+            rep.problems.push_back({"MC208", "policies", where, "requires must be an object", {}, ""});
             continue;
         }
         if (p.at("requires").empty())
-            rep.problems.push_back({"policies", where, "requires is empty", ""});
+            rep.problems.push_back({"MC208", "policies", where, "requires is empty", {}, ""});
 
         for (const auto& [key, req] : p.at("requires").items()) {
-            const string at = cat_str(where, " → ", key);
             if (!fs::exists(fs::path("config/tasks") / (key + ".json"))) {
-                rep.problems.push_back({"policies", at, "no task file", ""});
+                rep.problems.push_back({"MC208", "policies", where, key + ": no task file", {}, ""});
                 continue;
             }
             if (!ctx.tasks.contains(key)) continue;  // invalid task already reported by tasks module
@@ -668,21 +832,25 @@ inline void check_policies(CheckReport& rep) {
             try {
                 validate_requirement(req);
             } catch (const std::exception& e) {
-                rep.problems.push_back({"policies", at, e.what(), ""});
+                rep.problems.push_back({"MC208", "policies", where, key + ": " + e.what(), {}, ""});
             }
             try {
                 const string pin = contract_pin(job);
                 const string approved = req.value("pin", string{});
                 if (approved != pin) {
-                    rep.problems.push_back({"policies", at, "pin changed (run mathcheck approve " + name + ")",
-                                            cat_str("mathcheck approve ", name, " ", key)});
+                    std::vector<string> notes = detect_contract_changes(ctx, name, key, job, approved);
+                    notes.emplace_back("policy pin updates require explicit human review");
+                    rep.problems.push_back({"MC301", "policies", where,
+                                            "contract pin mismatch '" + key + "'",
+                                            std::move(notes),
+                                            "tddmathcheck gate " + name});
                 }
             } catch (const std::exception& e) {
-                rep.problems.push_back({"policies", at, string("cannot pin: ") + e.what(), ""});
+                rep.problems.push_back({"MC208", "policies", where, key + ": cannot pin: " + e.what(), {}, ""});
             }
             if (p.contains("matrix") && ctx.catalog_valid && !ctx.catalog.at("columns").contains(key)) {
-                rep.problems.push_back({"policies", at, "unmapped task: " + key,
-                                        "add " + key + " to columns in " + ctx.catalog_file});
+                rep.problems.push_back({"MC208", "policies", where, "unmapped task: " + key,
+                                        {"add " + key + " to columns in " + ctx.catalog_file}, ""});
             }
         }
 
@@ -690,19 +858,20 @@ inline void check_policies(CheckReport& rep) {
         try {
             const auto& m = p.at("matrix");
             if (bundle_pin(m) != m.value("sha256", string{})) {
-                rep.problems.push_back({"policies", where,
-                                        "unapproved requirement catalog (run: mathcheck approve " + name + ")",
-                                        "mathcheck approve " + name});
+                rep.problems.push_back({"MC302", "policies", where,
+                                        "requirement catalog pin mismatch",
+                                        {"policy pin updates require explicit human review"},
+                                        "tddmathcheck check registry"});
             }
             if (ctx.catalog_valid && m.contains("required") && m.at("required").is_array()) {
                 for (const auto& item : m.at("required")) {
                     const string id = item.get<string>();
                     if (!ctx.live_ids.contains(id))
-                        rep.problems.push_back({"policies", where, "required row is not in the catalog: " + id, ""});
+                        rep.problems.push_back({"MC208", "policies", where, "required row is not in the catalog: " + id, {}, ""});
                 }
             }
         } catch (const std::exception& e) {
-            rep.problems.push_back({"policies", where, e.what(), ""});
+            rep.problems.push_back({"MC208", "policies", where, e.what(), {}, ""});
         }
     }
 }
@@ -762,12 +931,32 @@ inline bool is_check_module(const string& name) {
 
 inline int check_cli(const string& module_filter, bool strict, bool json_out) {
     if (!module_filter.empty() && !is_check_module(module_filter))
-        throw runtime_error("unknown check module: " + module_filter +
-                            " (expected: version, registry, tasks, policies, capability)");
+        throw UsageError("MC101", "unknown check module: " + module_filter +
+                                  " (expected: version, registry, tasks, policies, capability)");
 
-    const CheckReport rep = run_checks(module_filter);
+    CheckReport rep = run_checks(module_filter);
     const auto& ctx = rep.ctx;
     const bool all = module_filter.empty();
+
+    if (strict) {
+        if (ctx.has_unreferenced && (all || module_filter == "tasks")) {
+            for (const auto& n : rep.notices) {
+                if (n.module == "tasks") {
+                    rep.problems.push_back({"MC406", "tasks", n.where, n.what, {}, ""});
+                }
+            }
+        }
+        if (ctx.capability_incomplete && (all || module_filter == "capability")) {
+            for (const auto& [name, counts] : ctx.profile_runnable) {
+                if (counts.first != counts.second) {
+                    rep.problems.push_back({"MC406", "capability", "config/profiles/" + name + ".json",
+                                            "incomplete capability (" + std::to_string(counts.first) + "/" +
+                                                std::to_string(counts.second) + " runnable)",
+                                            {}, ""});
+                }
+            }
+        }
+    }
 
     auto module_ok = [&](const string& mod) -> bool {
         for (const auto& p : rep.problems)
@@ -784,8 +973,9 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
     if (json_out) {
         Json probs = Json::array();
         for (const auto& p : rep.problems) {
-            Json item = {{"module", p.module}, {"where", p.where}, {"what", p.what}};
-            if (!p.hint.empty()) item["hint"] = p.hint;
+            Json item = {{"code", p.code}, {"module", p.module}, {"where", p.where}, {"what", p.what}};
+            if (!p.notes.empty()) item["notes"] = p.notes;
+            if (!p.repro.empty()) item["repro"] = p.repro;
             probs.push_back(std::move(item));
         }
         Json drift = Json::array(), unref = Json::array();
@@ -804,8 +994,8 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
         Json mods = Json::object();
         for (const auto* mod : {"version", "registry", "tasks", "policies", "capability"})
             if (all || module_filter == mod) mods[mod] = module_ok(mod) ? "ok" : "failed";
-        Json out = {{"tool", "mathcheck"},
-                    {"version", MATHCHECK_VERSION},
+        Json out = {{"tool", "tddmathcheck"},
+                    {"version", TDDMATHCHECK_VERSION},
                     {"self", sha256(read_file("/proc/self/exe"))},
                     {"strict", strict},
                     {"ok", ok},
@@ -824,7 +1014,7 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
         return ok ? 0 : 1;
     }
 
-    std::cout << "mathcheck " MATHCHECK_VERSION << "  self " << sha256(read_file("/proc/self/exe")) << "\n\nproject\n";
+    std::cout << "tddmathcheck " TDDMATHCHECK_VERSION << "  self " << sha256(read_file("/proc/self/exe")) << "\n\nproject\n";
     std::cout << "  catalog      " << ctx.catalog_file << "   " << ctx.live_ids.size() << " rows, "
               << ctx.required_count << " required\n";
     std::cout << "  tombstones   " << ctx.tombstones << "\n";
@@ -844,8 +1034,11 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
 
     std::cout << "coherence    " << (rep.problems.empty() ? "ok" : "FAILED") << "\n";
     for (const auto& p : rep.problems) {
-        std::cout << "  [" << p.module << "] " << p.where << ": " << p.what << "\n";
-        if (!p.hint.empty()) std::cout << "    hint: " << p.hint << "\n";
+        std::cout << "  " << p.where << ": error[" << p.code << "]: " << p.what << "\n";
+        for (const auto& note : p.notes)
+            std::cout << "    note[" << p.code << "]: " << note << "\n";
+        if (!p.repro.empty())
+            std::cout << "    repro[" << p.code << "]: " << p.repro << "\n";
     }
     if (!rep.problems.empty()) std::cout << "\n";
 

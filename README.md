@@ -1,6 +1,6 @@
 # tdd-mathcheck
 
-契约驱动的需求台账、多后端验证驱动器与单二进制项目脚手架（核心工具为 `mathcheck`）。
+契约驱动的需求台账、多后端验证驱动器与单二进制项目脚手架（核心工具为 `tddmathcheck`）。
 
 每条需求挂到验证任务上，每条任务产出带输入与环境指纹的只读证据，门禁只接受被政策明确批准的指纹；CLI 查询与 Typst 规格文档读取同一份裁决投影（`.build/merged.json`）。
 
@@ -8,12 +8,12 @@
 
 ## 快速开始（单文件二进制开箱即用）
 
-从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `mathcheck-0.1.1-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
+从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.2.0-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
 
 ```sh
-chmod +x mathcheck-0.1.1-x86_64-linux
-./mathcheck-0.1.1-x86_64-linux --version
-./mathcheck-0.1.1-x86_64-linux init my-project
+chmod +x tddmathcheck-0.2.0-x86_64-linux
+./tddmathcheck-0.2.0-x86_64-linux --version
+./tddmathcheck-0.2.0-x86_64-linux init my-project
 cd my-project
 ```
 
@@ -23,60 +23,62 @@ cd my-project
 my-project/
 ├── .gitignore       # 忽略 .build/ 与 /bin/
 ├── App.typ          # Typst 规格报告入口
-├── Makefile         # 生命周期命令：check / verify / gate / doc / clean
-├── bin/mathcheck    # 若 PATH 上未安装同 SHA-256 的 mathcheck，则自动内附一份
-├── config/          # 需求目录、任务定义、清单、政策 profile 与后端适配器
+├── Makefile         # 生命周期命令：check / verify / gate / scope / doc / clean
+├── bin/tddmathcheck # 若 PATH 上未安装同 SHA-256 的 tddmathcheck，则自动内附一份
+├── config/          # 需求目录、任务定义、清单、政策 profile、审批审计日志与后端适配器
 ├── lefthook.yml     # pre-commit -> make check；pre-push -> make verify
-├── mathcheck.json   # 工具版本约束
+├── tddmathcheck.json # 工具版本约束
 └── src/hello/       # 示例业务代码、规格切片与用例测试
 ```
 
-生成的 [Makefile](template/Makefile) 会优先使用 `./bin/mathcheck`；当你把 `mathcheck` 安装到系统 `PATH` 并删掉 `./bin/` 后，会自动回退到全局 `mathcheck`。直接在根目录运行：
+生成的 [Makefile](template/Makefile) 会优先使用 `./bin/tddmathcheck`；当你把 `tddmathcheck` 安装到系统 `PATH` 并删掉 `./bin/` 后，会自动回退到全局 `tddmathcheck`。直接在根目录运行：
 
 ```sh
 make            # 默认执行 check：五模块静态自洽性与主机能力检查
 make verify     # 真跑已批准任务，产出 .build/evidence/run-*/report.json 与 .build/merged.json
 make gate       # 复核最近一次运行的证据、指纹与输入文件是否仍然有效
-make doc        # 执行 verify + report 并编译 .build/specification.pdf
+make scope      # 导出受保护只读路径与可写业务路径边界
+make doc        # 执行 verify 并编译 .build/specification.pdf
 ```
 
 ---
 
-## `mathcheck` CLI 参考
+## `tddmathcheck` CLI 参考
 
-`mathcheck` 无参运行或传入 `-h`/`--help` 会直接打印帮助；`--selftest`、`--version`、`help` 与 `init` 在任意目录均可运行，项目子命令支持 `-C <dir>` 并会自动向上查找最近的项目根目录。
+`tddmathcheck` 无参运行或传入 `-h`/`--help` 会直接打印帮助；`--selftest`、`--version`、`help` 与 `init` 在任意目录均可运行，项目子命令支持 `-C <dir>` 并会自动向上查找最近的项目根目录。所有子命令默认输出纯 ASCII 文本，显式传入 `--json` 时输出结构化 JSON（含定宽错误码 `MCxxx`）。
 
 | 命令 | 作用 |
 |---|---|
-| `mathcheck init [DIR] [--bin\|--no-bin]` | 在目标目录生成平铺项目骨架并自检；`--bin`/`--no-bin` 显式控制是否写入 `./bin/mathcheck` |
-| `mathcheck check [MODULE] [--strict] [--json]` | 执行静态检查（不写 `.build/evidence/`）。可选单跑 `version` \| `registry` \| `tasks` \| `policies` \| `capability`；`--strict` 将能力缺失或未引用任务视为阻塞 |
-| `mathcheck verify PROFILE` | 按政策执行全部任务、生成只读证据并执行一次 `gate` 复核 |
-| `mathcheck refresh PROFILE` | 仅重跑过期任务（需设置 `MATHCHECK_TOOLCHAIN_LOCK` 指向环境摘要文件才允许复用成功缓存） |
-| `mathcheck gate PROFILE [--json]` | 复核最近一次运行；若失效则逐项指出具体的 `subject`/`contract`/`adapter`/`tool`/`env`/`binding`/`artifact` 原因 |
-| `mathcheck report PROFILE [RC]` | 根据最近一次运行生成 `.build/merged.json` |
-| `mathcheck trace PROFILE [ID]` | 双向追踪某条需求或某个验证任务的所有证据边 |
-| `mathcheck pins` | 打印 `config/tasks/*.json` 当前的契约指纹（SHA-256） |
-| `mathcheck require add ID TITLE [TASK...]` | 向 `config/matrix.json` 添加需求（可同时绑定非 `cases` 任务列） |
-| `mathcheck draft TASK` | 执行一次 `cases` 任务并把观测到的用例草拟进 `config/inventories/<module>.json` |
-| `mathcheck retire ID` | 校验未被任何列/清单/必需列表绑定后，追加墓碑到 `config/retired.jsonl` 并从目录移除 |
-| `mathcheck approve PROFILE [TASK...]` | 审阅 diff 后批准当前任务指纹与目录联合哈希（`matrix.sha256`） |
-| `mathcheck --selftest` | 运行内置的 17 项一致性与模块隔离负向自检 |
-| `mathcheck --version` / `-V` | 打印版本号与驱动器自身 SHA-256 |
-| `mathcheck --help` / `-h` | 打印完整用法与退出码说明 |
+| `tddmathcheck init [DIR] [--bin\|--no-bin]` | 在目标目录生成平铺项目骨架并自检；`--bin`/`--no-bin` 显式控制是否写入 `./bin/tddmathcheck` |
+| `tddmathcheck check [MODULE] [--strict] [--json]` | 执行静态检查（不写 `.build/evidence/`）。可选单跑 `version` \| `registry` \| `tasks` \| `policies` \| `capability`；`--strict` 将能力缺失或未引用任务视为阻塞 |
+| `tddmathcheck verify PROFILE [--json] [--no-report]` | 按政策执行全部任务、生成只读证据、执行一次 `gate` 复核并默认刷新 `.build/merged.json` |
+| `tddmathcheck refresh PROFILE [--json] [--no-report]` | 仅重跑过期任务（需设置 `TDDMATHCHECK_TOOLCHAIN_LOCK` 指向环境摘要文件才允许复用成功缓存） |
+| `tddmathcheck gate PROFILE [--json]` | 复核最近一次运行；若失效则逐项指出具体的 `subject`/`contract`/`adapter`/`tool`/`env`/`binding`/`artifact` 原因 |
+| `tddmathcheck report PROFILE [RC]` | 根据最近一次运行生成 `.build/merged.json` |
+| `tddmathcheck trace PROFILE [ID] [--json]` | 双向追踪某条需求或某个验证任务的所有证据边 |
+| `tddmathcheck pins [TASK...] [--json]` | 打印 `config/tasks/*.json` 当前的契约指纹（SHA-256） |
+| `tddmathcheck scope [PROFILE] [--json]` | 导出受保护的只读边界路径（政策、任务、适配器、契约、证据）与可写 `subjects` 路径 |
+| `tddmathcheck enroll ID TITLE [TASK...]` | 向 `config/matrix.json` 添加需求（可同时绑定非 `cases` 任务列） |
+| `tddmathcheck draft TASK` | 执行一次 `cases` 任务并把观测到的用例草拟进 `config/inventories/<module>.json` |
+| `tddmathcheck retire ID` | 校验未被任何列/清单/必需列表绑定后，追加墓碑到 `config/retired.jsonl` 并从目录移除 |
+| `tddmathcheck approve PROFILE [TASK...] --reason MSG` | 人工审阅 diff 后批准当前任务指纹与 `matrix.sha256`（默认要求交互式 TTY 确认，并追加审计记录到 `config/approvals.jsonl`；受控 CI 可设 `TDDMATHCHECK_APPROVE_NONINTERACTIVE=1`） |
+| `tddmathcheck --selftest` | 运行内置一致性与模块隔离负向自检 |
+| `tddmathcheck --version` / `-V` | 打印版本号与驱动器自身 SHA-256 |
+| `tddmathcheck --help` / `-h` | 打印完整用法与退出码说明 |
 
-**退出码**：`0` = 通过 / 正常；`1` = `check` 或 `gate` 阻塞；`2` = 参数错误或配置 / 执行异常。
+**退出码**：`0` = 通过 / 正常；`1` = `check`、`verify` 或 `gate` 阻塞；`2` = 用法或配置错误；`3` = 内部 / I/O / 进程执行错误。
 
 ---
 
 ## 静态检查与运行时护栏
 
-### 1. 五个平等的静态检查模块（`mathcheck check`）
-- **`version`**：核对 `mathcheck.json` 的版本与当前二进制一致。
+### 1. 五个平等的静态检查模块（`tddmathcheck check`）
+- **`version`**：核对 `tddmathcheck.json` 的版本与当前二进制一致。
 - **`registry`**：
-  - 无 Git 时即校验所有 profile 对 `(matrix.file, matrix.retired)` 的声明一致、ID 合法且唯一、**`live ∩ retired == ∅`**、墓碑格式合法。
-  - 处于 Git 仓库且 `HEAD` 存在目录时（按 `git rev-parse --show-prefix` 隔离，兼容子目录与临时测试目录），校验 `retired.jsonl` 历史行只增不改、`(HEAD_live ∪ HEAD_retired) ⊆ (cur_live ∪ cur_retired)`（允许同一次未提交工作区内连续 `require add` / `retire` 批处理），并汇总 `drift vs HEAD`。
-- **`tasks`**：校验任务定义、`declared_inputs` 与 `params` 文件引用；静态解析 `cases` 清单（`scope` 一致、case ID 唯一、绑定的需求均在 `live` 中且未绑定 `retired` ID）；未挂载到任何矩阵列或 profile 的任务归入 `unreferenced` 提示。
-- **`policies`**：核对矩阵列与任务绑定方式一致、profile 中的任务 `pin` 与 `matrix.sha256` 均为已批准值，以及 `matrix.required` 均在目录内。
+  - 无 Git 时即校验所有 profile 对 `(matrix.file, matrix.retired)` 的声明一致、ID 合法且唯一、**`live ∩ retired == ∅`**、墓碑格式合法，以及 `config/approvals.jsonl` 审计日志格式合法。
+  - 处于 Git 仓库且 `HEAD` 存在目录时（按 `git rev-parse --show-prefix` 隔离，兼容子目录与临时测试目录），校验 `retired.jsonl` 与 `approvals.jsonl` 历史行只增不改、`(HEAD_live ∪ HEAD_retired) ⊆ (cur_live ∪ cur_retired)`（允许同一次未提交工作区内连续 `enroll` / `retire` 批处理），并汇总 `drift vs HEAD`。
+- **`tasks`**：校验任务定义、`declared_inputs`（禁止 `contracts` 与 `subjects` 重叠）、`params` 文件引用与 `cases` 必须声明 `config/adapters/cases.jq`；静态解析 `cases` 清单（`scope` 一致、case ID 唯一、绑定的需求均在 `live` 中且未绑定 `retired` ID）；未挂载到任何矩阵列或 profile 的任务归入 `unreferenced` 提示。
+- **`policies`**：核对矩阵列与任务绑定方式一致、profile 中的任务 `pin` 与 `matrix.sha256` 均为已批准值（`MC301`/`MC302` 仅报告变更事实与人类复核要求，不提供自动绕过指令），以及 `matrix.required` 均在目录内。
 - **`capability`**：检查声明工具是否存在于 `PATH`，并运行各后端自带的 `config/adapters/<backend>.probe`（返回 `probed-ok` / `probe-failed` / `present-unprobed` / `missing`）。
 
 ### 2. 运行时护栏与可观测性
@@ -99,25 +101,26 @@ make doc        # 执行 verify + report 并编译 .build/specification.pdf
 
 ## 从源码构建与本仓库七项示例义务
 
-本仓库本身也是一个完整的 `mathcheck` 项目，演示了 C++ 实现、SMT-LIB 规格、CBMC 有界模型检查、Rocq 证明与 Bash 测试如何共享同一套需求矩阵。
+本仓库本身也是一个完整的 `tddmathcheck` 项目，演示了 C++ 实现、SMT-LIB 规格、CBMC 有界模型检查、Rocq 证明与 Bash 测试如何共享同一套需求矩阵。
 
 ### 依赖与构建
 - **构建与本地验证依赖**：支持 C++23 的 `g++`（本仓库当前实测 `g++ (GCC) 16.2.1 20260810`，兼容 GCC 14+）、GNU Make、Bash、GNU `timeout`、`jq`。`third_party/nlohmann/json.hpp`（3.11.3）与 `src/sha256.hpp` 均已随源码内置，编译时通过 [tools/embed_template.sh](tools/embed_template.sh) 将平铺模板内嵌到二进制中，静态链接且跨路径可逐字节复现。
 - **PDF 与完整形式化验证可选依赖**：`typst`（实测 `0.15.1`）、`z3`（实测 `4.16.0`）、`cbmc`（实测 `6.11.0`）、`rocq` / `rocqchk`（实测 `9.2`）。参考工具包校验和见 [notes/tools.sha256](notes/tools.sha256)，CBMC 变异实验反例记录见 [notes/mutant/](notes/mutant/)。
 
 ```sh
-make                    # 构建 .build/mathcheck 并验证 local 策略（hello.behavior + codec.wire.vectors）
+make                    # 构建 .build/tddmathcheck 并验证 local 策略（hello.behavior + codec.wire.vectors）
 make lint               # 运行 clang-tidy、g++/clang++ -Werror 与 shellcheck 静态检查
-make test-san           # 使用 ASan + UBSan 运行内置自检
+make sanitize           # 使用 ASan + UBSan 运行内置自检
 make check STRICT=1     # 五模块静态自洽性与全量能力检查
-make selftest           # 运行内置 17 项自检
+make selftest           # 运行内置自检
 make test               # 运行原生回归测试（tests/regression.sh）与双向矩阵测试（tests/matrix.sh）
-make test-formal        # 在临时隔离副本中运行全部原生 + Z3/CBMC/Rocq 正负路径测试
+make formal             # 在临时隔离副本中运行全部原生 + Z3/CBMC/Rocq 正负路径测试
 make verify             # 运行 release 策略的全部 7 项义务
+make scope              # 导出受保护只读边界与可写 subject 列表
 make doc                # 编译 .build/specification.pdf
 make archive            # 归档最近一次运行与 PDF 到 .build/archive/
-make release            # 产出 .build/dist/mathcheck-<version>-<arch>-linux 及其 .sha256
-make dist               # 通过 mathcheck init --bin 打出平铺即用发行包 .tar.gz 及其 .sha256
+make release            # 产出 .build/dist/tddmathcheck-<version>-<arch>-linux 及其 .sha256
+make dist               # 通过 tddmathcheck init --bin 打出平铺即用发行包 .tar.gz 及其 .sha256
 make install PREFIX=/usr/local
 ```
 
@@ -138,7 +141,7 @@ make install PREFIX=/usr/local
 ### 接入自定义后端或任务
 1. 在 `config/tasks/<task_id>.json` 声明 `id`、`backend`、`statement`、`scope`、`assumptions`、`contracts`、`subjects`、`params`、`tools`、`env`、`seconds`。
 2. 在 `config/adapters/<backend>.sh` 与 `config/adapters/<backend>.probe` 实现执行适配器（从当前目录 `task.json` 读参数，结束时写单行 `verdict`）与主机能力探针。
-3. 将任务与需求登记到 `config/matrix.json`（及可选清单 `config/inventories/*.json`）和 `config/profiles/<profile>.json`，审阅 `mathcheck pins` 后执行 `mathcheck approve <profile>` 与 `mathcheck verify <profile>`。
+3. 将任务与需求登记到 `config/matrix.json`（及可选清单 `config/inventories/*.json`）和 `config/profiles/<profile>.json`，审阅 `tddmathcheck pins` 后执行 `tddmathcheck approve <profile> --reason "..."` 与 `tddmathcheck verify <profile>`。
 
 ---
 
