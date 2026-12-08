@@ -8,12 +8,12 @@
 
 ## 快速开始（单文件二进制开箱即用）
 
-从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.2.0-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
+从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.2.1-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
 
 ```sh
-chmod +x tddmathcheck-0.2.0-x86_64-linux
-./tddmathcheck-0.2.0-x86_64-linux --version
-./tddmathcheck-0.2.0-x86_64-linux init my-project
+chmod +x tddmathcheck-0.2.1-x86_64-linux
+./tddmathcheck-0.2.1-x86_64-linux --version
+./tddmathcheck-0.2.1-x86_64-linux init my-project
 cd my-project
 ```
 
