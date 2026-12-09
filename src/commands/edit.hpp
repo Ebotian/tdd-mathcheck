@@ -149,6 +149,7 @@ inline int draft(const string& key, bool sync_matrix = false) {
         const BuiltinRunOutcome run = run_builtin_runner(job, stage, true);
         if (!run.parsed) {
             links_guard.cleanup();
+            prune_staged_inputs(stage, inputs);
             throw UsageError("MC403", key + ": harness failed (" + run.reason + "), see " +
                                           (stage / "run.log").string());
         }
@@ -156,19 +157,23 @@ inline int draft(const string& key, bool sync_matrix = false) {
         const int rc = execute(stage, fs::absolute(adapter(job)), job.at("seconds").get<unsigned>());
         if (rc != 0) {
             links_guard.cleanup();
+            prune_staged_inputs(stage, inputs);
             throw UsageError("MC403", key + ": harness exited " + std::to_string(rc) + ", see " +
                                           (stage / "run.log").string());
         }
     }
     links_guard.cleanup();
+    prune_staged_inputs(stage, inputs);
 
     const string inv_scope = job.at("params").at("scope").get<string>();
     const Json produced = Json::parse(read_file(stage / "cases.json"));
     std::map<string, std::vector<string>> existing_bindings;
+    std::map<string, std::vector<string>> existing_entries;
     if (fs::exists(inventory)) {
         const Json old_inv = load_doc(inventory);
         for (const auto& item : load_inventory_entries(old_inv, old_inv.value("scope", inv_scope)))
             existing_bindings[item.id] = item.requirements;
+        existing_entries = load_inventory_suite_entries(old_inv);
     }
 
     Json matrix_doc;
@@ -226,9 +231,10 @@ inline int draft(const string& key, bool sync_matrix = false) {
             reqs.push_back(req_id);
             if (has_matrix && !matrix_live_ids.contains(req_id)) {
                 matrix_live_ids.insert(req_id);
+                const size_t ncases = suite_counts[suite];
                 matrix_doc["requirements"].push_back(
                     {{"id", req_id},
-                     {"title", "Suite " + suite + " (" + std::to_string(suite_counts[suite]) + " cases)"}});
+                     {"title", cat_str("Suite ", suite, " (", std::to_string(ncases), ncases == 1 ? " case)" : " cases)")}});
                 ++reqs_added;
             }
             ++added;
@@ -239,7 +245,7 @@ inline int draft(const string& key, bool sync_matrix = false) {
     if (!inventory.parent_path().empty()) fs::create_directories(inventory.parent_path());
     const string out_scope = produced.value("scope", inv_scope);
     const Json out_inv = (layout().modern && is_builtin_backend(backend))
-                             ? make_compact_inventory(out_scope, entries)
+                             ? make_compact_inventory(out_scope, entries, existing_entries)
                              : make_flat_inventory(out_scope, entries);
     write_json(inventory, out_inv);
     if (has_matrix && reqs_added > 0) write_json(matrix_path, matrix_doc);

@@ -389,7 +389,16 @@ inline int selftest() {
         const string drift_brief = build_agent_brief("local", policy, &run_ok, &gate_drift, DependencyGraph{});
         string lower_d = drift_brief;
         for (char& ch : lower_d) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        return drift_brief.contains("@ACTION STOP_HUMAN_REVIEW") && !lower_d.contains("approve");
+        if (!drift_brief.contains("@ACTION STOP_HUMAN_REVIEW") || lower_d.contains("approve")) return false;
+
+        const Json gate_unfrozen = {
+            {"gate", "blocked"},
+            {"diagnostics", Json::array({{{"code", "MC301"}, {"what", "contract pin not yet frozen 'unit'"}}})}};
+        const string unfrozen_brief =
+            build_agent_brief("local", policy, &run_ok, &gate_unfrozen, DependencyGraph{});
+        return unfrozen_brief.contains("@PENDING") &&
+               unfrozen_brief.contains("@ACTION STOP_INITIAL_FREEZE") &&
+               !unfrozen_brief.contains("@DRIFT");
     });
 
     std::cout << (failed == 0 ? "selftest: ok\n" : "selftest: FAILED\n");

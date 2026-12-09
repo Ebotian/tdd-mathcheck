@@ -2,7 +2,7 @@ CXX ?= g++
 CLANGXX ?= clang++
 CLANG_TIDY ?= clang-tidy
 SHELLCHECK ?= shellcheck
-VERSION ?= 0.3.0
+VERSION ?= 0.3.1
 CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic
 CXXFLAGS += -DTDDMATHCHECK_VERSION='"$(VERSION)"'
 STATIC ?= -static

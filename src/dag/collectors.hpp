@@ -180,6 +180,74 @@ inline std::map<string, string> load_suite_requirements_from_inventories() {
     return suite_reqs;
 }
 
+inline std::map<string, std::vector<string>> load_explicit_suite_entries() {
+    std::map<string, std::vector<string>> entries;
+    std::error_code ec;
+    if (!fs::is_directory(layout().inventories_dir(), ec)) return entries;
+    for (const auto& entry : fs::directory_iterator(layout().inventories_dir(), ec)) {
+        if (entry.path().extension() != ".json") continue;
+        try {
+            const Json inv = load_doc(entry.path());
+            for (const auto& [suite, paths] : load_inventory_suite_entries(inv)) {
+                auto& dst = entries[suite];
+                dst.insert(dst.end(), paths.begin(), paths.end());
+            }
+        } catch (const std::exception&) {
+            continue;
+        }
+    }
+    return entries;
+}
+
+inline void attach_explicit_suite_entries(DependencyGraph& g) {
+    const auto explicit_entries = load_explicit_suite_entries();
+    if (explicit_entries.empty()) return;
+    for (auto& [id, node] : g.nodes) {
+        if (node.kind != "suite") continue;
+        for (const auto& [suite_name, entry_paths] : explicit_entries) {
+            if (id != "suite:" + suite_name &&
+                std::ranges::find(node.files, suite_name) == node.files.end()) {
+                continue;
+            }
+            for (const auto& ep : entry_paths) {
+                if (g.nodes.contains(ep)) {
+                    node.deps.push_back(ep);
+                    continue;
+                }
+                for (const auto& [mid, mnode] : g.nodes) {
+                    if (mnode.kind == "module" &&
+                        std::ranges::find(mnode.files, ep) != mnode.files.end()) {
+                        node.deps.push_back(mid);
+                    }
+                }
+            }
+        }
+    }
+}
+
+inline std::vector<string> extract_quoted_subject_refs(const string& content, const fs::path& importer,
+                                                       const std::set<string>& subjects_set) {
+    std::vector<string> refs;
+    for (size_t i = 0; i < content.size(); ++i) {
+        const char q = content[i];
+        if (q != '\'' && q != '"' && q != '`') continue;
+        const size_t end = content.find(q, i + 1);
+        if (end == string::npos) break;
+        const string lit = content.substr(i + 1, end - i - 1);
+        i = end;
+        if (lit.empty() || lit.size() > 160 || lit.contains('\n')) continue;
+        if (subjects_set.contains(lit)) {
+            refs.push_back(lit);
+            continue;
+        }
+        if (lit.starts_with("./") || lit.starts_with("../")) {
+            const string rel = (importer.parent_path() / lit).lexically_normal().generic_string();
+            if (subjects_set.contains(rel)) refs.push_back(rel);
+        }
+    }
+    return refs;
+}
+
 inline std::vector<string> collect_all_task_files(bool subjects_only, bool contracts_only) {
     std::set<string> files;
     for (const auto& tname : list_stems(layout().tasks_dir())) {
@@ -286,6 +354,7 @@ inline DependencyGraph collect_cargo_dag() {
         for (auto& sn : test_suites) g.nodes[sn.id] = std::move(sn);
     }
 
+    attach_explicit_suite_entries(g);
     finalize_graph(g);
     return g;
 }
@@ -370,6 +439,7 @@ inline DependencyGraph collect_go_dag() {
         }
     }
 
+    attach_explicit_suite_entries(g);
     finalize_graph(g);
     return g;
 }
@@ -428,15 +498,22 @@ inline DependencyGraph collect_ts_dag(const std::vector<string>& extra_files = {
         node.files.push_back(f);
         if (suite_reqs.contains(f)) node.requirement = suite_reqs.at(f);
         else node.requirement = sanitize_req_id(f);
-        for (const auto& spec : extract_ts_relative_specifiers(read_file(f))) {
+        const string body = read_file(f);
+        for (const auto& spec : extract_ts_relative_specifiers(body)) {
             const string target = resolve_ts_import(f, spec, all_files);
             if (!target.empty()) {
                 node.deps.push_back(subjects_set.contains(target) ? target : ("suite:" + target));
             }
         }
+        if (node.deps.empty()) {
+            for (const auto& ref : extract_quoted_subject_refs(body, f, subjects_set)) {
+                node.deps.push_back(ref);
+            }
+        }
         g.nodes[node.id] = std::move(node);
     }
 
+    attach_explicit_suite_entries(g);
     finalize_graph(g);
     return g;
 }
@@ -541,6 +618,11 @@ print(json.dumps(nodes))
         if (is_py_test(f)) test_files.insert(f);
     }
 
+    std::set<string> py_subjects;
+    for (const auto& f : py_files) {
+        if (!test_files.contains(f)) py_subjects.insert(f);
+    }
+
     for (const auto& [file, deps] : parsed.items()) {
         if (test_files.contains(file)) {
             GraphNode snode;
@@ -558,6 +640,11 @@ print(json.dumps(nodes))
                 const string ds = d.get<string>();
                 snode.deps.push_back(test_files.contains(ds) ? ("suite:" + ds) : ds);
             }
+            if (snode.deps.empty()) {
+                for (const auto& ref : extract_quoted_subject_refs(read_file(file), file, py_subjects)) {
+                    snode.deps.push_back(ref);
+                }
+            }
             g.nodes[snode.id] = std::move(snode);
         } else {
             GraphNode mnode;
@@ -569,6 +656,7 @@ print(json.dumps(nodes))
         }
     }
 
+    attach_explicit_suite_entries(g);
     finalize_graph(g);
     return g;
 }

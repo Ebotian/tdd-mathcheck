@@ -39,6 +39,14 @@ inline std::vector<InventoryEntry> load_inventory_entries(const Json& inv, const
                 !group.at("cases").is_array()) {
                 throw UsageError("MC207", "invalid suite group in inventory: " + suite_name);
             }
+            if (group.contains("entry")) {
+                if (!group.at("entry").is_array()) {
+                    throw UsageError("MC207", "suite entry must be an array: " + suite_name);
+                }
+                for (const auto& ep : group.at("entry")) {
+                    relative_file(ep.get<string>());
+                }
+            }
             const auto reqs = distinct_names(group.at("req"));
             if (reqs.empty()) throw UsageError("MC207", "suite has empty requirements: " + suite_name);
             const std::vector<string> req_vec(reqs.begin(), reqs.end());
@@ -83,7 +91,25 @@ inline Json make_flat_inventory(const string& scope, const std::vector<Inventory
     return {{"scope", scope}, {"cases", std::move(cases)}};
 }
 
-inline Json make_compact_inventory(const string& scope, const std::vector<InventoryEntry>& entries) {
+inline std::map<string, std::vector<string>> load_inventory_suite_entries(const Json& inv) {
+    std::map<string, std::vector<string>> out;
+    if (!inv.is_object() || inv.value("schema", 1) != 2 || !inv.contains("suites") ||
+        !inv.at("suites").is_object()) {
+        return out;
+    }
+    for (const auto& [suite_name, group] : inv.at("suites").items()) {
+        if (!group.is_object() || !group.contains("entry") || !group.at("entry").is_array()) continue;
+        std::vector<string> paths;
+        for (const auto& ep : group.at("entry")) {
+            if (ep.is_string()) paths.push_back(relative_file(ep.get<string>()).generic_string());
+        }
+        if (!paths.empty()) out[suite_name] = std::move(paths);
+    }
+    return out;
+}
+
+inline Json make_compact_inventory(const string& scope, const std::vector<InventoryEntry>& entries,
+                                   const std::map<string, std::vector<string>>& suite_entries = {}) {
     struct SuiteBucket {
         std::map<std::vector<string>, std::vector<string>> by_req;
     };
@@ -110,7 +136,11 @@ inline Json make_compact_inventory(const string& scope, const std::vector<Invent
         for (auto it = bucket.by_req.begin(); it != bucket.by_req.end(); ++it) {
             if (it->second.size() > best->second.size()) best = it;
         }
-        suites_json[suite] = {{"req", best->first}, {"cases", best->second}};
+        Json suite_obj = {{"req", best->first}, {"cases", best->second}};
+        if (suite_entries.contains(suite) && !suite_entries.at(suite).empty()) {
+            suite_obj["entry"] = suite_entries.at(suite);
+        }
+        suites_json[suite] = std::move(suite_obj);
         for (const auto& [reqs, cnames] : bucket.by_req) {
             if (reqs == best->first) continue;
             for (const auto& cname : cnames) {

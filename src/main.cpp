@@ -35,7 +35,7 @@ void print_help() {
         "  gate PROFILE [--json]        Verify latest run evidence still matches current files\n"
         "  report PROFILE [RC]          Write merged report from latest run\n"
         "  brief PROFILE [--max-failures N] [--json]\n"
-        "                               Emit compact action-focused 1D agent brief\n"
+        "                               Emit compact action-focused 1D agent brief (query only; exits 0 even if BLOCKED)\n"
         "  trace PROFILE [ID] [--json]  Inspect evidence edges and DAG modules for requirement or task\n"
         "  graph [--refresh] [--json]   Inspect or refresh project dependency DAG\n"
         "  pins [TASK...] [--json]      Print current contract fingerprints\n"
@@ -85,7 +85,8 @@ void print_command_help(const string& cmd) {
                      "Project latest run report for PROFILE into merged.json.\n";
     } else if (cmd == "brief") {
         std::cout << "Usage: tddmathcheck brief <profile> [--max-failures N] [--json]\n\n"
-                     "Emit action-focused 1D context brief and refresh brief.txt.\n";
+                     "Emit action-focused 1D context brief and refresh brief.txt.\n"
+                     "Pure query command: always exits 0 even when @STATE is BLOCKED (use gate/verify for exit code 1).\n";
     } else if (cmd == "prime") {
         std::cout << "Usage: tddmathcheck prime\n\n"
                      "Print compact zero-shot Flash agent protocol card.\n";

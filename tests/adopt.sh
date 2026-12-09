@@ -53,6 +53,9 @@ export function encode(a: number, b: number): number {
   return add(a, b) * 2;
 }
 EOF
+cat > "$bun_dir/src/cli.ts" <<'EOF'
+console.log("ok");
+EOF
 cat > "$bun_dir/test/core.test.ts" <<'EOF'
 import { expect, test } from "bun:test";
 import { add } from "../src/core";
@@ -69,15 +72,51 @@ test("encode basic", () => {
   expect(encode(2, 3)).toBe(10);
 });
 EOF
+cat > "$bun_dir/test/cli.test.ts" <<'EOF'
+import { expect, test } from "bun:test";
+
+test("cli blackbox", () => {
+  const proc = Bun.spawnSync(["bun", "run", "src/cli.ts"]);
+  expect(proc.exitCode).toBe(0);
+});
+EOF
 snapshot_hashes "$bun_dir" "$tmp/bun.before"
 "$bin" adopt "$bun_dir" >/dev/null
 assert_zero_intrusion "$bun_dir" "$tmp/bun.before" "$tmp/bun.after"
+
+# 1. Verify draft staging pruned source/test copies while keeping artifacts
+[[ ! -e "$bun_dir/.tddmc/run/draft/unit/src" ]]
+[[ ! -e "$bun_dir/.tddmc/run/draft/unit/test" ]]
+[[ -f "$bun_dir/.tddmc/run/draft/unit/cases.json" ]]
+[[ -f "$bun_dir/.tddmc/run/draft/unit/run.log" ]]
+
+# 2. Verify unfrozen pin (pre-approve) reports not yet frozen / STOP_INITIAL_FREEZE (exit 0 on brief)
+pre_brief=$("$bin" -C "$bun_dir" brief local)
+grep -q '^@PENDING ' <<< "$pre_brief"
+grep -q '^@ACTION STOP_INITIAL_FREEZE ' <<< "$pre_brief"
+if grep -q '^@DRIFT ' <<< "$pre_brief"; then exit 1; fi
+if grep -qi 'approve' <<< "$pre_brief"; then exit 1; fi
+pre_chk=$("$bin" -C "$bun_dir" check policies 2>&1 || true)
+grep -q 'not yet frozen' <<< "$pre_chk"
+
+# 3. Verify no redundant **/*.test.ts when test/**/*.test.ts already covers all test files
+jq -e '(.contracts | index("test/**/*.test.ts") != null) and (.contracts | index("**/*.test.ts") == null)' "$bun_dir/.tddmc/tasks/unit.json" >/dev/null
+
+# 4. Verify singular "1 case" in matrix.json
+jq -e '.requirements | any(.id == "CORE" and (.title | contains("(1 case)")))' "$bun_dir/.tddmc/matrix.json" >/dev/null
+
+# 5. Verify blackbox CLI test links to src/cli.ts so src/cli.ts is not an orphan
+"$bin" -C "$bun_dir" graph --json | jq -e '
+  (.nodes["suite:test/cli.test.ts"].deps | index("src/cli.ts") != null) and
+  (.orphans | index("src/cli.ts") == null)
+' >/dev/null
+
 "$bin" -C "$bun_dir" approve local --reason "freeze bun contract" >/dev/null
 "$bin" -C "$bun_dir" verify local | grep -q '^@STATE PASS '
 "$bin" -C "$bun_dir" gate local | grep -q '^@STATE PASS '
 [[ -f "$bun_dir/.tddmc/prime.txt" ]]
 [[ -f "$bun_dir/.tddmc/run/brief.txt" ]]
-jq -e '.schema == 2 and (.suites | length) == 2' "$bun_dir/.tddmc/inventories/unit.json" >/dev/null
+jq -e '.schema == 2 and (.suites | length) == 3' "$bun_dir/.tddmc/inventories/unit.json" >/dev/null
 assert_zero_intrusion "$bun_dir" "$tmp/bun.before" "$tmp/bun.after2"
 
 # Check workspace_links were cleaned up before sealing evidence

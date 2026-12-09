@@ -253,3 +253,26 @@ inline Json artifact_hashes(const fs::path& dir) {
     }
     return hashes;
 }
+
+inline void prune_staged_inputs(const fs::path& stage, const Json& inputs) {
+    if (stage.empty() || !inputs.contains("files") || !inputs.at("files").is_object()) return;
+    std::error_code ec;
+    for (const auto& [name, h] : inputs.at("files").items()) {
+        (void)h;
+        const fs::path staged_file = stage / relative_file(name);
+        if (fs::exists(staged_file, ec) || fs::is_symlink(staged_file, ec)) {
+            fs::remove(staged_file, ec);
+        }
+    }
+    std::vector<fs::path> dirs;
+    fs::recursive_directory_iterator it(stage, fs::directory_options::skip_permission_denied, ec);
+    for (const fs::recursive_directory_iterator end; it != end; it.increment(ec)) {
+        if (it->is_directory(ec) && !it->is_symlink(ec)) dirs.push_back(it->path());
+    }
+    std::ranges::sort(dirs, [](const fs::path& a, const fs::path& b) {
+        return a.native().size() > b.native().size();
+    });
+    for (const auto& d : dirs) {
+        if (fs::is_empty(d, ec)) fs::remove(d, ec);
+    }
+}

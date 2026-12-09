@@ -8,14 +8,14 @@
 
 ## 快速开始（单文件二进制开箱即用）
 
-从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.3.0-x86_64-linux`（无运行时依赖），直接初始化项目或零侵入纳管已有仓库：
+从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.3.1-x86_64-linux`（无运行时依赖），直接初始化项目或零侵入纳管已有仓库：
 
 ```sh
-chmod +x tddmathcheck-0.3.0-x86_64-linux
-./tddmathcheck-0.3.0-x86_64-linux --version
-./tddmathcheck-0.3.0-x86_64-linux init my-project
+chmod +x tddmathcheck-0.3.1-x86_64-linux
+./tddmathcheck-0.3.1-x86_64-linux --version
+./tddmathcheck-0.3.1-x86_64-linux init my-project
 # 或零侵入纳管已有 Bun / pytest / Go / Cargo 仓库（生成 .tddmc/ 旁路）
-./tddmathcheck-0.3.0-x86_64-linux adopt my-existing-repo
+./tddmathcheck-0.3.1-x86_64-linux adopt my-existing-repo
 ```
 
 生成的项目直接把编排放在根目录，没有任何 `.md` 文档或多余外壳：

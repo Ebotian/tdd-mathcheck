@@ -52,8 +52,10 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
 
     std::vector<FailingItem> failures;
     std::vector<string> drift_items;
+    std::vector<string> pending_items;
     std::vector<string> stale_msgs;
     bool has_pin_drift = false;
+    bool has_pending_freeze = false;
     bool has_cycle_err = false;
     bool has_stale = false;
 
@@ -69,8 +71,15 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
 
             const string outcome = ev.value("outcome", string("unknown"));
             if (outcome == "unapproved") {
-                has_pin_drift = true;
-                drift_items.push_back(cat_str("MC301:", key));
+                const string approved = req.value("pin", string{});
+                if (approved.empty()) {
+                    has_pending_freeze = true;
+                    const string tag = cat_str("MC301:", key, " (not yet frozen)");
+                    if (std::ranges::find(pending_items, tag) == pending_items.end()) pending_items.push_back(tag);
+                } else {
+                    has_pin_drift = true;
+                    drift_items.push_back(cat_str("MC301:", key));
+                }
             }
 
             if (ev.contains("assessment") && ev.at("assessment").is_object()) {
@@ -113,7 +122,11 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
             const auto& m = run_report->at("matrix");
             if (m.contains("error") && m.at("error").is_string()) {
                 const string merr = m.at("error").get<string>();
-                if (merr.contains("pin mismatch")) {
+                if (merr.contains("not yet frozen")) {
+                    has_pending_freeze = true;
+                    if (std::ranges::find(pending_items, "MC302:matrix (not yet frozen)") == pending_items.end())
+                        pending_items.emplace_back("MC302:matrix (not yet frozen)");
+                } else if (merr.contains("pin mismatch")) {
                     has_pin_drift = true;
                     drift_items.emplace_back("MC302:matrix");
                 }
@@ -130,8 +143,14 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
             const string code = d.value("code", string{});
             const string what = d.value("what", string{});
             if (code == "MC301" || code == "MC302") {
-                has_pin_drift = true;
-                drift_items.push_back(cat_str(code, ": ", what));
+                if (what.contains("not yet frozen")) {
+                    has_pending_freeze = true;
+                    const string tag = cat_str(code, ": ", what);
+                    if (std::ranges::find(pending_items, tag) == pending_items.end()) pending_items.push_back(tag);
+                } else {
+                    has_pin_drift = true;
+                    drift_items.push_back(cat_str(code, ": ", what));
+                }
             } else if (code == "MC407") {
                 has_cycle_err = true;
             } else if (code == "MC401" || code == "MC402" || code == "MC404") {
@@ -145,7 +164,12 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
     for (const auto& [key, req] : policy.at("requires").items()) {
         try {
             const Json job = task(key);
-            if (contract_pin(job) != req.value("pin", string{})) {
+            const string approved = req.value("pin", string{});
+            if (approved.empty()) {
+                has_pending_freeze = true;
+                const string tag = cat_str("MC301:", key, " (not yet frozen)");
+                if (std::ranges::find(pending_items, tag) == pending_items.end()) pending_items.push_back(tag);
+            } else if (contract_pin(job) != approved) {
                 has_pin_drift = true;
                 const string tag = cat_str("MC301:", key);
                 if (std::ranges::find(drift_items, tag) == drift_items.end()) drift_items.push_back(tag);
@@ -157,7 +181,12 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
     if (policy.contains("matrix")) {
         try {
             const auto& m = policy.at("matrix");
-            if (bundle_pin(m) != m.value("sha256", string{})) {
+            const string approved_m = m.value("sha256", string{});
+            if (approved_m.empty()) {
+                has_pending_freeze = true;
+                if (std::ranges::find(pending_items, "MC302:matrix (not yet frozen)") == pending_items.end())
+                    pending_items.emplace_back("MC302:matrix (not yet frozen)");
+            } else if (bundle_pin(m) != approved_m) {
                 has_pin_drift = true;
                 if (std::ranges::find(drift_items, "MC302:matrix") == drift_items.end())
                     drift_items.emplace_back("MC302:matrix");
@@ -171,7 +200,7 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
         ok = false;
     }
 
-    if (has_pin_drift || has_cycle_err || has_stale || !failures.empty()) ok = false;
+    if (has_pin_drift || has_pending_freeze || has_cycle_err || has_stale || !failures.empty()) ok = false;
 
     const RootCauseAnalysis rca = rank_root_causes(dag, failures);
 
@@ -231,6 +260,15 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
             out << drift_items[i];
         }
         if (drift_items.size() > 6) out << " (+" << (drift_items.size() - 6) << " more)";
+        out << '\n';
+    }
+    if (!pending_items.empty()) {
+        out << "@PENDING ";
+        for (size_t i = 0; i < pending_items.size() && i < 6; ++i) {
+            if (i > 0) out << " | ";
+            out << pending_items[i];
+        }
+        if (pending_items.size() > 6) out << " (+" << (pending_items.size() - 6) << " more)";
         out << '\n';
     }
 
@@ -330,6 +368,8 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
 
     if (has_pin_drift) {
         out << "@ACTION STOP_HUMAN_REVIEW | Contract or catalog pin changed. Stop and report @DRIFT to human.\n";
+    } else if (has_pending_freeze) {
+        out << "@ACTION STOP_INITIAL_FREEZE | Initial contract not yet frozen. Ask human to review and lock policy.\n";
     } else if (has_cycle_err) {
         out << "@ACTION BREAK_CYCLE | Remove @CYCLE import in @RW, then run: tddmathcheck verify " << prof_name << '\n';
     } else if (!rca.root_causes.empty()) {

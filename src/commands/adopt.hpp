@@ -59,6 +59,16 @@ inline EcosystemPlan build_plan(const string& eco) {
     plan.ecosystem = eco;
     plan.env = {"PATH", "LANG", "LC_ALL"};
 
+    std::set<string> covered_tests;
+    auto add_test_glob_if_new = [&](const char* pat) {
+        const auto hits = expand_path_specs(Json::array({pat}), "adopt", true);
+        bool adds_new = false;
+        for (const auto& h : hits) {
+            if (covered_tests.insert(h).second) adds_new = true;
+        }
+        if (adds_new) plan.contracts.emplace_back(pat);
+    };
+
     if (eco == "bun") {
         plan.backend = "junit";
         plan.command = "bun test --reporter=junit --reporter-outfile=junit.xml";
@@ -69,11 +79,13 @@ inline EcosystemPlan build_plan(const string& eco) {
         add_if_exists(plan.contracts, "bun.lockb");
         add_if_exists(plan.contracts, "tsconfig.json");
         for (const char* pat : {"test/**/*.test.ts", "test/**/*.spec.ts", "tests/**/*.test.ts",
-                                "tests/**/*.spec.ts", "src/**/*.test.ts", "src/**/*.spec.ts"}) {
-            if (glob_nonempty(pat)) plan.contracts.emplace_back(pat);
+                                "tests/**/*.spec.ts", "src/**/*.test.ts", "src/**/*.spec.ts",
+                                "*.test.ts", "*.spec.ts"}) {
+            add_test_glob_if_new(pat);
         }
-        if (plan.contracts.size() <= 4 && glob_nonempty("**/*.test.ts")) {
-            plan.contracts.emplace_back("**/*.test.ts");
+        if (covered_tests.empty()) {
+            add_test_glob_if_new("**/*.test.ts");
+            add_test_glob_if_new("**/*.spec.ts");
         }
         if (glob_nonempty("src/**/*.ts")) {
             plan.subjects.emplace_back("src/**/*.ts");
@@ -105,9 +117,10 @@ inline EcosystemPlan build_plan(const string& eco) {
         add_if_exists(plan.contracts, "uv.lock");
         add_if_exists(plan.contracts, "pytest.ini");
         add_if_exists(plan.contracts, "requirements.txt");
-        for (const char* pat : {"tests/**/*.py", "test/**/*.py", "test_*.py", "**/*_test.py"}) {
-            if (glob_nonempty(pat)) plan.contracts.emplace_back(pat);
+        for (const char* pat : {"tests/**/*.py", "test/**/*.py", "test_*.py", "*_test.py"}) {
+            add_test_glob_if_new(pat);
         }
+        if (covered_tests.empty()) add_test_glob_if_new("**/*_test.py");
         plan.subjects.emplace_back("**/*.py");
         plan.subjects.emplace_back("!tests/**");
         plan.subjects.emplace_back("!test/**");
@@ -237,6 +250,7 @@ inline int adopt_project(const fs::path& dir, const string& from_eco, int bin_mo
 
     const BuiltinRunOutcome run = run_builtin_runner(job, stage, true);
     links_guard.cleanup();
+    prune_staged_inputs(stage, inputs);
     if (!run.parsed) {
         throw UsageError("MC403", "adopt test discovery failed (" + run.reason + "), see " +
                                       (stage / "run.log").string());
@@ -261,9 +275,10 @@ inline int adopt_project(const fs::path& dir, const string& from_eco, int bin_mo
         size_t n = 2;
         while (!used_reqs.insert(req_id).second) req_id = base + "-" + std::to_string(n++);
         suite_to_req[s] = req_id;
+        const size_t ncases = by_suite[s].size();
         requirements.push_back(
             {{"id", req_id},
-             {"title", "Suite " + s + " (" + std::to_string(by_suite[s].size()) + " cases)"}});
+             {"title", cat_str("Suite ", s, " (", std::to_string(ncases), ncases == 1 ? " case)" : " cases)")}});
         required_ids.push_back(req_id);
     }
 
@@ -302,7 +317,9 @@ inline int adopt_project(const fs::path& dir, const string& from_eco, int bin_mo
 
     std::cout << "adopted " << eco << " project into " << (dir == "." ? ".tddmc/" : (dir / ".tddmc/").string()) << '\n'
               << "  task       unit (" << plan.backend << ")\n"
-              << "  suites     " << suite_order.size() << " requirements, " << inv_entries.size() << " cases drafted\n";
+              << "  suites     " << suite_order.size()
+              << (suite_order.size() == 1 ? " requirement, " : " requirements, ") << inv_entries.size()
+              << (inv_entries.size() == 1 ? " case drafted\n" : " cases drafted\n");
     if (!dag.nodes.empty()) {
         std::cout << "  dag        " << dag.nodes.size() << " nodes (" << dag.generator << "), acyclic="
                   << (dag.acyclic ? "yes" : "no") << '\n';

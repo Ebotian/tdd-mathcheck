@@ -90,7 +90,8 @@ inline std::vector<StaleReason> stale_reasons(const Json& old, const Json& job, 
     std::vector<StaleReason> reasons;
     const string approved_pin = req.at("pin").get<string>();
     const string cur_pin = contract_pin(job);
-    if (cur_pin != approved_pin) reasons.push_back({"MC301", "contract pin mismatch"});
+    if (approved_pin.empty()) reasons.push_back({"MC301", "contract pin not yet frozen"});
+    else if (cur_pin != approved_pin) reasons.push_back({"MC301", "contract pin mismatch"});
     if (old.value("pin", string{}) != approved_pin)
         reasons.push_back({"MC404", "recorded pin differs from approved policy"});
     if (old.value("outcome", string{}) != req.at("kind").get<string>())
@@ -298,18 +299,26 @@ inline int verify(const string& name, const Json& p, bool reuse, bool json_out, 
                                       : string{};
         if (!pass) {
             const string code = (outcome == "unapproved") ? "MC301" : "MC403";
+            const bool unfrozen = (outcome == "unapproved") && req.value("pin", string{}).empty();
             const string what = (outcome == "unapproved")
-                                    ? cat_str("contract pin mismatch '", key, "'")
+                                    ? cat_str(unfrozen ? "contract pin not yet frozen '" : "contract pin mismatch '",
+                                              key, "'")
                                     : cat_str("task '", key, "' outcome=", outcome,
                                               reason_str.empty() ? string{} : cat_str(": ", reason_str));
             Json diag = {{"code", code}, {"where", prof_where}, {"task", key}, {"what", what}};
-            if (outcome == "unapproved")
-                diag["notes"] = Json::array({"policy pin updates require explicit human review"});
+            if (outcome == "unapproved") {
+                diag["notes"] = Json::array({unfrozen ? "initial policy freeze requires explicit human review"
+                                                      : "policy pin updates require explicit human review"});
+            }
             diagnostics.push_back(std::move(diag));
             if (!json_out && !summary_out && !agent_mode) {
                 if (outcome == "unapproved") {
-                    std::cerr << prof_where << ": error[MC301]: contract pin mismatch '" << key << "'\n"
-                              << "  note[MC301]: policy pin updates require explicit human review\n";
+                    std::cerr << prof_where << ": error[MC301]: "
+                              << (unfrozen ? "contract pin not yet frozen '" : "contract pin mismatch '") << key
+                              << "'\n"
+                              << "  note[MC301]: "
+                              << (unfrozen ? "initial policy freeze requires explicit human review\n"
+                                           : "policy pin updates require explicit human review\n");
                 } else {
                     std::cerr << prof_where << ": error[" << code << "]: task '" << key
                               << "' outcome=" << outcome << '\n';
@@ -585,11 +594,13 @@ inline int gate(const string& name, const Json& p, bool json_out, Json* summary_
         for (const auto& r : reasons) {
             Diagnostic d{r.code, prof_where, key, "", {}, "", gate_repro};
             if (r.code == "MC301") {
-                d.what = cat_str("contract pin mismatch '", key, "'");
-                d.notes = {"policy pin updates require explicit human review"};
+                d.what = cat_str(r.message, " '", key, "'");
+                d.notes = {r.message.contains("not yet frozen") ? "initial policy freeze requires explicit human review"
+                                                                : "policy pin updates require explicit human review"};
             } else if (r.code == "MC302") {
                 d.what = cat_str(key, ": ", r.message);
-                d.notes = {"policy pin updates require explicit human review"};
+                d.notes = {r.message.contains("not yet frozen") ? "initial policy freeze requires explicit human review"
+                                                                : "policy pin updates require explicit human review"};
             } else if (r.code == "MC404" || r.code == "MC401") {
                 d.what = cat_str(key, ": ", r.message);
                 if (!any_pin_mismatch) d.fix = verify_fix;

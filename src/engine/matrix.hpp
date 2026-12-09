@@ -26,8 +26,9 @@ inline string catalog_bytes(const Json& rule) {
     const fs::path file = relative_file(rule.at("file").get<string>());
     if (!fs::exists(file)) throw UsageError("MC201", "missing requirement catalog: " + file.string());
     string catalog = read_file(file);
-    if (bundle_pin(rule) != rule.at("sha256").get<string>())
-        throw UsageError("MC302", "requirement catalog pin mismatch");
+    const string want = rule.at("sha256").get<string>();
+    if (want.empty()) throw UsageError("MC302", "requirement catalog pin not yet frozen");
+    if (bundle_pin(rule) != want) throw UsageError("MC302", "requirement catalog pin mismatch");
     return catalog;
 }
 

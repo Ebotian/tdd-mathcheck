@@ -870,7 +870,12 @@ inline void check_policies(CheckReport& rep) {
             try {
                 const string pin = contract_pin(job);
                 const string approved = req.value("pin", string{});
-                if (approved != pin) {
+                if (approved.empty()) {
+                    rep.problems.emplace_back("MC301", "policies", where,
+                                              "contract pin not yet frozen '" + key + "'",
+                                              std::vector<string>{"initial policy freeze requires explicit human review"},
+                                              "tddmathcheck check policies");
+                } else if (approved != pin) {
                     std::vector<string> notes = detect_contract_changes(ctx, name, key, job, approved);
                     notes.emplace_back("policy pin updates require explicit human review");
                     rep.problems.emplace_back("MC301", "policies", where,
@@ -894,7 +899,13 @@ inline void check_policies(CheckReport& rep) {
         if (!p.contains("matrix")) continue;
         try {
             const auto& m = p.at("matrix");
-            if (bundle_pin(m) != m.value("sha256", string{})) {
+            const string approved_m = m.value("sha256", string{});
+            if (approved_m.empty()) {
+                rep.problems.push_back({"MC302", "policies", where,
+                                        "requirement catalog pin not yet frozen",
+                                        {"initial policy freeze requires explicit human review"},
+                                        "tddmathcheck check policies"});
+            } else if (bundle_pin(m) != approved_m) {
                 rep.problems.push_back({"MC302", "policies", where,
                                         "requirement catalog pin mismatch",
                                         {"policy pin updates require explicit human review"},
@@ -1101,14 +1112,20 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out, bo
         for (const auto& p : rep.problems) {
             std::cout << "@ERR   [" << p.code << "] " << p.where << ": " << p.what << '\n';
         }
-        bool has_pin = false;
+        bool has_pin_drift = false;
+        bool has_pending_freeze = false;
         bool has_cycle = false;
         for (const auto& p : rep.problems) {
-            if (p.code == "MC301" || p.code == "MC302") has_pin = true;
+            if (p.code == "MC301" || p.code == "MC302") {
+                if (p.what.contains("not yet frozen")) has_pending_freeze = true;
+                else has_pin_drift = true;
+            }
             if (p.code == "MC407") has_cycle = true;
         }
-        if (has_pin) {
+        if (has_pin_drift) {
             std::cout << "@ACTION STOP_HUMAN_REVIEW | Contract or catalog pin changed. Stop and report @ERR to human.\n";
+        } else if (has_pending_freeze) {
+            std::cout << "@ACTION STOP_INITIAL_FREEZE | Initial contract not yet frozen. Ask human to review and lock policy.\n";
         } else if (has_cycle) {
             std::cout << "@ACTION BREAK_CYCLE | Remove dependency cycle, then run: tddmathcheck check\n";
         } else if (!ok) {
