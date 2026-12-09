@@ -1,8 +1,9 @@
-// Read-only trust-boundary export for external harnesses.
+// Read-only trust-boundary export for external harnesses (with glob awareness).
 #pragma once
 
-#include <algorithm>
 #include <set>
+
+#include "core/task.hpp"
 
 inline Json to_json_array(const std::set<string>& items) {
     Json arr = Json::array();
@@ -10,27 +11,29 @@ inline Json to_json_array(const std::set<string>& items) {
     return arr;
 }
 
-inline int scope_cli(const string& prof_filter, bool json_out) {
+inline int scope_cli(const string& prof_filter, bool json_out, bool agent_mode = false) {
     std::set<string> policy_paths;
     std::set<string> task_paths;
     std::set<string> adapter_paths;
     std::set<string> contract_paths;
+    std::set<string> contract_globs;
     std::set<string> runtime_paths;
     std::set<string> subject_candidates;
-    const std::set<string> evidence_paths = {".build/evidence"};
+    std::set<string> subject_globs;
+    const std::set<string> evidence_paths = {layout().runs_dir};
 
-    if (fs::exists("tddmathcheck.json")) policy_paths.insert("tddmathcheck.json");
-    policy_paths.insert("config/approvals.jsonl");
+    if (fs::exists(layout().manifest_file)) policy_paths.insert(layout().manifest_file);
+    policy_paths.insert(layout().approvals_file());
 
     std::map<string, Json> selected_profiles;
     if (!prof_filter.empty()) {
         selected_profiles[prof_filter] = profile(prof_filter);
-        policy_paths.insert("config/profiles/" + prof_filter + ".json");
-    } else if (fs::is_directory("config/profiles")) {
-        for (const auto& entry : fs::directory_iterator("config/profiles")) {
+        policy_paths.insert(layout().profile_path(prof_filter));
+    } else if (fs::is_directory(layout().profiles_dir())) {
+        for (const auto& entry : fs::directory_iterator(layout().profiles_dir())) {
             if (entry.path().extension() != ".json") continue;
             const string name = entry.path().stem().string();
-            policy_paths.insert("config/profiles/" + name + ".json");
+            policy_paths.insert(layout().profile_path(name));
             selected_profiles[name] = profile(name);
         }
     }
@@ -57,28 +60,41 @@ inline int scope_cli(const string& prof_filter, bool json_out) {
         }
     }
 
-    if (prof_filter.empty() && fs::is_directory("config/tasks")) {
-        for (const auto& entry : fs::directory_iterator("config/tasks")) {
+    if (prof_filter.empty() && fs::is_directory(layout().tasks_dir())) {
+        for (const auto& entry : fs::directory_iterator(layout().tasks_dir())) {
             if (entry.path().extension() == ".json")
                 selected_tasks.insert(entry.path().stem().string());
         }
     }
     if (prof_filter.empty()) {
-        if (fs::exists("config/matrix.json")) policy_paths.insert("config/matrix.json");
-        if (fs::exists("config/retired.jsonl")) policy_paths.insert("config/retired.jsonl");
+        if (fs::exists(layout().matrix_file())) policy_paths.insert(layout().matrix_file());
+        if (fs::exists(layout().retired_file())) policy_paths.insert(layout().retired_file());
+        if (fs::exists(layout().graph_file)) policy_paths.insert(layout().graph_file);
     }
 
     for (const auto& key : selected_tasks) {
         const Json job = task(key);
-        task_paths.insert("config/tasks/" + key + ".json");
+        task_paths.insert(layout().task_path(key));
         const string backend = job.at("backend").get<string>();
-        adapter_paths.insert((fs::path("config/adapters") / (backend + ".sh")).generic_string());
-        const fs::path probe = fs::path("config/adapters") / (backend + ".probe");
-        if (fs::exists(probe)) adapter_paths.insert(probe.generic_string());
-        for (const auto& c : job.at("contracts"))
-            contract_paths.insert(relative_file(c.get<string>()).generic_string());
-        for (const auto& s : job.at("subjects"))
-            subject_candidates.insert(relative_file(s.get<string>()).generic_string());
+        if (!is_builtin_backend(backend)) {
+            adapter_paths.insert(layout().adapter_script(backend));
+            const fs::path probe = layout().adapter_probe(backend);
+            if (fs::exists(probe)) adapter_paths.insert(probe.generic_string());
+        }
+        for (const auto& c : job.at("contracts")) {
+            const string s = c.get<string>();
+            if (is_glob_pattern(s)) contract_globs.insert(s);
+        }
+        for (const auto& c : resolve_contracts(job, true, false)) {
+            contract_paths.insert(relative_file(c).generic_string());
+        }
+        for (const auto& s : job.at("subjects")) {
+            const string pat = s.get<string>();
+            if (is_glob_pattern(pat)) subject_globs.insert(pat);
+        }
+        for (const auto& s : resolve_subjects(job, true, false)) {
+            subject_candidates.insert(relative_file(s).generic_string());
+        }
     }
 
     if (fs::exists("bin/tddmathcheck")) runtime_paths.insert("bin/tddmathcheck");
@@ -99,6 +115,7 @@ inline int scope_cli(const string& prof_filter, bool json_out) {
         Json out = {
             {"schema", 1},
             {"tool", "tddmathcheck"},
+            {"layout", layout().modern ? "tddmc" : "legacy"},
             {"root", fs::current_path().generic_string()},
             {"profile", prof_filter.empty() ? Json(nullptr) : Json(prof_filter)},
             {"protected",
@@ -106,12 +123,28 @@ inline int scope_cli(const string& prof_filter, bool json_out) {
               {"tasks", to_json_array(task_paths)},
               {"adapters", to_json_array(adapter_paths)},
               {"contracts", to_json_array(contract_paths)},
+              {"contract_globs", to_json_array(contract_globs)},
               {"runtime", to_json_array(runtime_paths)},
               {"evidence", to_json_array(evidence_paths)}}},
             {"readonly_paths", to_json_array(readonly_paths)},
+            {"subject_globs", to_json_array(subject_globs)},
             {"subjects", to_json_array(subjects)},
         };
         std::cout << out.dump(2) << '\n';
+        return 0;
+    }
+
+    if (agent_mode) {
+        std::cout << "@RW   ";
+        if (!subject_globs.empty()) {
+            for (const auto& g : subject_globs) std::cout << ' ' << g;
+        } else {
+            for (const auto& s : subjects) std::cout << ' ' << s;
+        }
+        std::cout << '\n' << "@RO   ";
+        std::cout << ' ' << (layout().modern ? ".tddmc/**" : "config/**");
+        for (const auto& g : contract_globs) std::cout << ' ' << g;
+        std::cout << '\n';
         return 0;
     }
 
@@ -130,9 +163,11 @@ inline int scope_cli(const string& prof_filter, bool json_out) {
     print_group("protected.tasks", task_paths);
     print_group("protected.adapters", adapter_paths);
     print_group("protected.contracts", contract_paths);
+    if (!contract_globs.empty()) print_group("protected.contract_globs", contract_globs);
     if (!runtime_paths.empty()) print_group("protected.runtime", runtime_paths);
     print_group("protected.evidence", evidence_paths);
     std::cout << '\n';
+    if (!subject_globs.empty()) print_group("subject_globs", subject_globs);
     print_group("subjects", subjects);
     return 0;
 }

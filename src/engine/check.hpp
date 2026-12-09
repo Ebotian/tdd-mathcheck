@@ -1,4 +1,4 @@
-// Modular static coherence, registry integrity, and capability checks.
+// Modular static coherence, registry integrity, capability, and DAG topology checks.
 // Never writes evidence, never judges truth.
 #pragma once
 
@@ -10,6 +10,10 @@
 #include <ranges>
 #include <string_view>
 #include <utility>
+
+#include "core/inventory.hpp"
+#include "dag/collectors.hpp"
+#include "engine/matrix.hpp"
 
 struct Problem {
     string code;
@@ -39,7 +43,7 @@ struct Notice {
 
 struct Probe {
     int rc = -1;
-    string detail;  // last lines of the probe log, empty on silence
+    string detail;
 };
 
 struct Capability {
@@ -51,9 +55,9 @@ struct CheckContext {
     std::map<string, Json> profiles;
     std::map<string, Json> tasks;
     std::map<string, string> task_errors;
-    string catalog_file = "config/matrix.json";
-    string retired_file = "config/retired.jsonl";
-    string approvals_file = "config/approvals.jsonl";
+    string catalog_file = layout().matrix_file();
+    string retired_file = layout().retired_file();
+    string approvals_file = layout().approvals_file();
     bool has_declared_matrix = false;
     bool registry_disagreed = false;
     Json catalog = Json::object();
@@ -65,6 +69,7 @@ struct CheckContext {
     std::map<string, Capability> task_capabilities;
     std::map<string, std::pair<size_t, size_t>> profile_runnable;
     std::map<string, std::vector<std::pair<string, Capability>>> profile_blocked;
+    DependencyGraph dag;
     size_t tombstones = 0;
     size_t required_count = 0;
     bool capability_incomplete = false;
@@ -80,21 +85,6 @@ struct CheckReport {
     CheckContext ctx;
 };
 
-inline string trim_newlines(string s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
-    return s;
-}
-
-inline int run_capture(const string& command, string& out) {
-    FILE* pipe = popen((command + " 2>/dev/null").c_str(), "r");
-    if (!pipe) return -1;
-    std::array<char, 4096> buf{};
-    out.clear();
-    while (std::fgets(buf.data(), static_cast<int>(buf.size()), pipe)) out += buf.data();
-    const int status = pclose(pipe);
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
 inline string shell_safe_path(const string& name) {
     if (name.empty() ||
         name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-") != string::npos)
@@ -106,12 +96,6 @@ inline bool git_show_head(const string& repo_prefix, const string& path, string&
     if (executable("git").empty()) return false;
     const string full = repo_prefix + shell_safe_path(path);
     return run_capture("git show \"HEAD:" + full + "\"", out) == 0;
-}
-
-inline string join_set(const std::set<string>& values) {
-    string out;
-    for (const auto& v : values) out += (out.empty() ? "" : " ") + v;
-    return out;
 }
 
 inline bool is_hex64(const string& s) {
@@ -147,9 +131,10 @@ inline Probe run_probe(const fs::path& script, unsigned seconds) {
 
 inline std::map<string, Json> collect_policies() {
     std::map<string, Json> profiles;
-    if (!fs::is_directory("config/profiles")) return profiles;
+    const fs::path prof_dir = layout().profiles_dir();
+    if (!fs::is_directory(prof_dir)) return profiles;
     std::vector<fs::path> paths;
-    for (const auto& entry : fs::directory_iterator("config/profiles"))
+    for (const auto& entry : fs::directory_iterator(prof_dir))
         if (entry.path().extension() == ".json") paths.push_back(entry.path());
     std::ranges::sort(paths);
     for (const auto& p : paths) {
@@ -157,7 +142,7 @@ inline std::map<string, Json> collect_policies() {
         try {
             profiles[name] = Json::parse(read_file(p));
         } catch (const std::exception& e) {
-            throw runtime_error("config/profiles/" + name + ".json: " + e.what());
+            throw runtime_error(layout().profile_path(name) + ": " + e.what());
         }
     }
     return profiles;
@@ -177,6 +162,12 @@ inline void prepare_context(CheckContext& ctx) {
     std::set<std::pair<string, string>> declared;
     for (const auto& [name, p] : ctx.profiles) {
         (void)name;
+        if (p.contains("requires") && p.at("requires").is_object()) {
+            for (const auto& [k, v] : p.at("requires").items()) {
+                (void)v;
+                ctx.referenced_tasks.insert(k);
+            }
+        }
         if (!p.contains("matrix") || !p.at("matrix").is_object()) continue;
         const auto& m = p.at("matrix");
         const string file = m.value("file", string{});
@@ -188,12 +179,6 @@ inline void prepare_context(CheckContext& ctx) {
             if (m.contains("required") && m.at("required").is_array())
                 ctx.required_count = m.at("required").size();
             ctx.has_declared_matrix = true;
-        }
-        if (p.contains("requires") && p.at("requires").is_object()) {
-            for (const auto& [k, v] : p.at("requires").items()) {
-                (void)v;
-                ctx.referenced_tasks.insert(k);
-            }
         }
     }
     if (declared.size() > 1) ctx.registry_disagreed = true;
@@ -239,9 +224,9 @@ inline void prepare_context(CheckContext& ctx) {
         }
     }
 
-    if (fs::is_directory("config/tasks")) {
+    if (fs::is_directory(layout().tasks_dir())) {
         std::vector<fs::path> task_paths;
-        for (const auto& entry : fs::directory_iterator("config/tasks"))
+        for (const auto& entry : fs::directory_iterator(layout().tasks_dir()))
             if (entry.path().extension() == ".json") task_paths.push_back(entry.path());
         std::ranges::sort(task_paths);
         for (const auto& path : task_paths) {
@@ -262,27 +247,29 @@ inline void prepare_context(CheckContext& ctx) {
 }
 
 inline void check_version(CheckReport& rep) {
-    if (!fs::exists("tddmathcheck.json")) return;
+    const string manifest = layout().manifest_file;
+    if (!fs::exists(manifest)) return;
     try {
-        const Json declared = Json::parse(read_file("tddmathcheck.json"));
+        const Json declared = Json::parse(read_file(manifest));
         if (declared.value("schema", 0) != 1) {
-            rep.problems.push_back({"MC104", "version", "tddmathcheck.json", "schema must be 1", {}, ""});
+            rep.problems.push_back({"MC104", "version", manifest, "schema must be 1", {}, ""});
             return;
         }
         const string tool = declared.value("tool", string{});
         if (!tool.empty() && tool != "tddmathcheck") {
-            rep.problems.push_back({"MC104", "version", "tddmathcheck.json",
+            rep.problems.push_back({"MC104", "version", manifest,
                                     "manifest tool must be 'tddmathcheck', got '" + tool + "'", {}, ""});
             return;
         }
         const string want = declared.value("version", string{});
         if (!want.empty() && want != TDDMATHCHECK_VERSION) {
-            rep.problems.push_back({"MC104", "version", "tddmathcheck.json",
-                                    "template was generated for tddmathcheck " + want + ", this is " + TDDMATHCHECK_VERSION,
+            rep.problems.push_back({"MC104", "version", manifest,
+                                    "template was generated for tddmathcheck " + want + ", this is " +
+                                        TDDMATHCHECK_VERSION,
                                     {"upgrade or install matching tddmathcheck version"}, ""});
         }
     } catch (const std::exception& e) {
-        rep.problems.push_back({"MC104", "version", "tddmathcheck.json", e.what(), {}, ""});
+        rep.problems.push_back({"MC104", "version", manifest, e.what(), {}, ""});
     }
 }
 
@@ -355,7 +342,7 @@ inline void compute_head_drift(CheckReport& rep, const string& repo_prefix, cons
     }
 
     for (const auto& [name, p] : ctx.profiles) {
-        const string path = "config/profiles/" + name + ".json";
+        const string path = layout().profile_path(name);
         string prev_prof_bytes;
         if (!git_show_head(repo_prefix, path, prev_prof_bytes)) {
             rep.notices.push_back({"registry", path, "drift vs HEAD: new profile"});
@@ -390,7 +377,7 @@ inline void compute_head_drift(CheckReport& rep, const string& repo_prefix, cons
 inline void check_registry(CheckReport& rep) {
     auto& ctx = rep.ctx;
     if (ctx.registry_disagreed) {
-        rep.problems.push_back({"MC201", "registry", "config/profiles",
+        rep.problems.push_back({"MC201", "registry", layout().profiles_dir(),
                                 "profiles disagree on the requirement registry",
                                 {"align matrix.file and matrix.retired across all profiles"}, ""});
         return;
@@ -445,7 +432,7 @@ inline void check_registry(CheckReport& rep) {
     if (!ctx.has_declared_matrix && !fs::exists(ctx.catalog_file)) return;
 
     if (ctx.catalog_file.empty() || !fs::exists(ctx.catalog_file)) {
-        rep.problems.push_back({"MC201", "registry", "config/profiles",
+        rep.problems.push_back({"MC201", "registry", layout().profiles_dir(),
                                 "missing requirement catalog: " + ctx.catalog_file, {}, ""});
         return;
     }
@@ -569,36 +556,24 @@ inline void validate_inventory_static(CheckReport& rep, const string& where, con
         relative_file(inv_path);
         const Json inv = load_doc(inv_path);
         const string expected_scope = job.at("params").at("scope").get<string>();
-        if (inv.at("scope").get<string>() != expected_scope) {
+        if (inv.value("scope", string{}) != expected_scope) {
             rep.problems.push_back({"MC207", "tasks", where,
                                     "inventory scope mismatch: expected " + expected_scope + ", got " +
-                                        inv.at("scope").get<string>(),
+                                        inv.value("scope", string{}),
                                     {}, ""});
-        }
-        if (!inv.at("cases").is_array()) {
-            rep.problems.push_back({"MC207", "tasks", inv_path, "cases must be an array", {}, ""});
             return;
         }
-        std::set<string> seen_cases;
-        for (const auto& item : inv.at("cases")) {
-            const string cid = item.at("id").get<string>();
-            if (cid.empty())
-                rep.problems.push_back({"MC207", "tasks", inv_path, "empty case id", {}, ""});
-            else if (!seen_cases.insert(cid).second)
-                rep.problems.push_back({"MC207", "tasks", inv_path, "duplicate case id: " + cid, {}, ""});
-            auto reqs = distinct_names(item.at("requirements"));
-            if (reqs.empty()) {
-                rep.problems.push_back({"MC207", "tasks", inv_path, "case has empty requirements: " + cid, {}, ""});
-            }
+        const auto entries = load_inventory_entries(inv, expected_scope);
+        for (const auto& item : entries) {
             if (ctx.catalog_valid) {
-                for (const auto& req_id : reqs) {
+                for (const auto& req_id : item.requirements) {
                     if (ctx.retired_ids.contains(req_id)) {
                         rep.problems.push_back({"MC207", "tasks", inv_path,
-                                                cat_str("case ", cid, " binds retired requirement ", req_id),
+                                                cat_str("case ", item.id, " binds retired requirement ", req_id),
                                                 {"remove binding or replace with an active requirement"}, ""});
                     } else if (!ctx.live_ids.contains(req_id)) {
                         rep.problems.push_back({"MC207", "tasks", inv_path,
-                                                cat_str("case ", cid, " binds unknown requirement ", req_id),
+                                                cat_str("case ", item.id, " binds unknown requirement ", req_id),
                                                 {cat_str("enroll requirement with: tddmathcheck enroll ", req_id, " <title>")}, ""});
                     }
                 }
@@ -612,33 +587,50 @@ inline void validate_inventory_static(CheckReport& rep, const string& where, con
 inline void check_tasks(CheckReport& rep) {
     auto& ctx = rep.ctx;
     for (const auto& [key, err] : ctx.task_errors) {
-        rep.problems.push_back({"MC206", "tasks", "config/tasks/" + key + ".json", err, {}, ""});
+        rep.problems.push_back({"MC206", "tasks", layout().task_path(key), err, {}, ""});
     }
     for (const auto& [key, job] : ctx.tasks) {
-        const string where = "config/tasks/" + key + ".json";
+        const string where = layout().task_path(key);
         if (!ctx.referenced_tasks.contains(key)) {
             ctx.has_unreferenced = true;
             rep.notices.push_back({"tasks", where, "unreferenced task (not in matrix or any profile)"});
         }
         try {
-            const fs::path adp = adapter(job);
-            if (!fs::exists(adp))
-                rep.problems.push_back({"MC206", "tasks", where, "no adapter " + adp.string(), {}, ""});
-            std::set<string> contract_set;
-            for (const auto& c : job.at("contracts")) contract_set.insert(c.get<string>());
-            for (const auto& s : job.at("subjects")) {
-                const string sp = s.get<string>();
-                if (contract_set.contains(sp)) {
-                    rep.problems.push_back({"MC206", "tasks", where,
-                                            "path declared in both contracts and subjects: " + sp, {}, ""});
-                }
+            const string backend = job.at("backend").get<string>();
+            if (!is_builtin_backend(backend)) {
+                const fs::path adp = adapter(job);
+                if (!fs::exists(adp))
+                    rep.problems.push_back({"MC206", "tasks", where, "no adapter " + adp.string(), {}, ""});
             }
-            for (const auto& item : declared_inputs(job)) {
-                const string file = item.get<string>();
+
+            const auto contracts = resolve_contracts(job, false, false);
+            const auto subjects = resolve_subjects(job, false, false);
+            assert_no_contract_subject_overlap(contracts, subjects);
+            std::set<string> contract_set(contracts.begin(), contracts.end());
+            std::set<string> input_set(contracts.begin(), contracts.end());
+            input_set.insert(subjects.begin(), subjects.end());
+            if (!is_builtin_backend(backend)) input_set.insert(adapter(job).generic_string());
+
+            for (const auto& file : input_set) {
                 relative_file(file);
                 if (!fs::exists(file))
                     rep.problems.push_back({"MC206", "tasks", where, "missing input " + file, {}, ""});
             }
+            if (job.contains("workspace_links")) {
+                if (!job.at("workspace_links").is_array()) {
+                    rep.problems.push_back({"MC206", "tasks", where, "workspace_links must be an array", {}, ""});
+                } else {
+                    for (const auto& link : job.at("workspace_links")) {
+                        const string lstr = link.get<string>();
+                        const string norm = relative_file(lstr).generic_string();
+                        if (input_set.contains(norm)) {
+                            rep.problems.push_back({"MC206", "tasks", where,
+                                                    "workspace_link collides with declared input: " + norm, {}, ""});
+                        }
+                    }
+                }
+            }
+
             const auto& params = job.at("params");
             for (const char* name_of : {"entry", "dir", "inventory", "model"}) {
                 if (!params.contains(name_of)) continue;
@@ -665,15 +657,31 @@ inline void check_tasks(CheckReport& rep) {
                         rep.problems.push_back({"MC206", "tasks", where, "missing unit " + file.string(), {}, ""});
                 }
             }
-            if (job.at("backend") == "cases") {
-                if (!contract_set.contains("config/adapters/cases.jq")) {
+
+            if (backend == "cases") {
+                const string cases_jq = layout().adapters_dir() + "/cases.jq";
+                if (!contract_set.contains(cases_jq)) {
                     rep.problems.push_back({"MC206", "tasks", where,
-                                            "cases task must declare config/adapters/cases.jq in contracts",
-                                            {"add config/adapters/cases.jq to contracts in " + where}, ""});
+                                            "cases task must declare " + cases_jq + " in contracts",
+                                            {cat_str("add ", cases_jq, " to contracts in ", where)}, ""});
                 }
+            }
+            if (is_builtin_backend(backend)) {
+                if (!params.contains("command") || !params.at("command").is_string() ||
+                    params.at("command").get<string>().empty()) {
+                    rep.problems.push_back({"MC206", "tasks", where,
+                                            backend + " task must declare non-empty params.command", {}, ""});
+                }
+                if (backend == "junit" && (!params.contains("report_file") || !params.at("report_file").is_string() ||
+                                           params.at("report_file").get<string>().empty())) {
+                    rep.problems.push_back({"MC206", "tasks", where,
+                                            "junit task must declare params.report_file", {}, ""});
+                }
+            }
+            if (is_inventory_backend(backend)) {
                 if (!params.contains("inventory") || !params.contains("scope")) {
                     rep.problems.push_back({"MC206", "tasks", where,
-                                            "cases task must declare params.inventory and params.scope", {}, ""});
+                                            backend + " task must declare params.inventory and params.scope", {}, ""});
                 } else {
                     const string inv_path = params.at("inventory").get<string>();
                     if (!contract_set.contains(inv_path)) {
@@ -690,8 +698,9 @@ inline void check_tasks(CheckReport& rep) {
 }
 
 inline std::string_view pin_file_role(const Json& job, const string& path) {
-    if (path.starts_with("config/tasks/")) return "task";
-    if (path == adapter(job).generic_string()) return "adapter";
+    if (path.starts_with(layout().tasks_dir() + "/")) return "task";
+    if (!is_builtin_backend(job.at("backend").get<string>()) && path == adapter(job).generic_string())
+        return "adapter";
     return "contract";
 }
 
@@ -701,7 +710,6 @@ inline std::vector<string> detect_contract_changes(const CheckContext& ctx, cons
     try {
         const Json cur = contract_file_hashes(job);
 
-        // 1. Check latest approvals.jsonl snapshot matching the currently approved pin.
         if (fs::exists(ctx.approvals_file)) {
             Json matched_files;
             std::istringstream lines(read_file(ctx.approvals_file));
@@ -723,7 +731,9 @@ inline std::vector<string> detect_contract_changes(const CheckContext& ctx, cons
             }
             if (matched_files.is_object()) {
                 for (const auto& [path, h] : cur.items()) {
-                    if (!matched_files.contains(path) || matched_files.at(path) != h)
+                    if (!matched_files.contains(path))
+                        notes.push_back(cat_str("added ", pin_file_role(job, path), " '", path, "'"));
+                    else if (matched_files.at(path) != h)
                         notes.push_back(cat_str("modified ", pin_file_role(job, path), " '", path, "'"));
                 }
                 for (const auto& [path, h] : matched_files.items()) {
@@ -735,11 +745,9 @@ inline std::vector<string> detect_contract_changes(const CheckContext& ctx, cons
             }
         }
 
-        // 2. Check latest verification run report if its pin matches the currently approved pin.
         const fs::path latest_file = runs_dir() / ("latest-" + prof_name);
         if (fs::exists(latest_file)) {
-            string run_id = read_file(latest_file);
-            while (!run_id.empty() && (run_id.back() == '\n' || run_id.back() == '\r')) run_id.pop_back();
+            string run_id = trim_newlines(read_file(latest_file));
             const fs::path rep_file = runs_dir() / run_id / "report.json";
             if (fs::exists(rep_file)) {
                 const Json saved = Json::parse(read_file(rep_file));
@@ -748,12 +756,12 @@ inline std::vector<string> detect_contract_changes(const CheckContext& ctx, cons
                     if (old.value("pin", string{}) == approved_pin && old.contains("identity") &&
                         old.at("identity").is_object()) {
                         const Json& old_id = old.at("identity");
-                        const string task_path = "config/tasks/" + key + ".json";
+                        const string tp = layout().task_path(key);
                         if (old_id.value("task", string{}) != sha256(job.dump()))
-                            notes.push_back(cat_str("modified task '", task_path, "'"));
+                            notes.push_back(cat_str("modified task '", tp, "'"));
                         const Json& old_files = old_id.at("files");
                         for (const auto& [path, h] : cur.items()) {
-                            if (path == task_path) continue;
+                            if (path == tp) continue;
                             if (!old_files.contains(path) || old_files.at(path) != h)
                                 notes.push_back(cat_str("modified ", pin_file_role(job, path), " '", path, "'"));
                         }
@@ -763,7 +771,6 @@ inline std::vector<string> detect_contract_changes(const CheckContext& ctx, cons
             }
         }
 
-        // 3. Fall back to Git HEAD comparison when available.
         if (ctx.has_git_repo) {
             for (const auto& [path, h] : cur.items()) {
                 string prev;
@@ -780,6 +787,10 @@ inline std::vector<string> detect_contract_changes(const CheckContext& ctx, cons
 inline void check_policies(CheckReport& rep) {
     const auto& ctx = rep.ctx;
 
+    if (ctx.profiles.empty() && layout().modern) {
+        rep.notices.push_back({"policies", layout().profiles_dir(), "no profiles configured yet"});
+    }
+
     if (ctx.catalog_valid) {
         for (const auto& [col, decl] : ctx.catalog.at("columns").items()) {
             const string where = ctx.catalog_file;
@@ -789,17 +800,26 @@ inline void check_policies(CheckReport& rep) {
                 continue;
             }
             const Json& job = ctx.tasks.at(col);
-            if (job.at("backend") == "cases") {
+            const string backend = job.at("backend").get<string>();
+            if (is_inventory_backend(backend)) {
                 if (!decl.contains("inventory") || decl.contains("requirements")) {
-                    rep.problems.push_back({"MC208", "policies", where, col + ": cases column must bind via inventory only", {}, ""});
+                    rep.problems.push_back({"MC208", "policies", where,
+                                            cat_str(col, ": ", backend, " column must bind via inventory only"), {}, ""});
                     continue;
                 }
                 const string inventory = decl.at("inventory").get<string>();
-                const auto& contracts = job.at("contracts");
-                if (!std::ranges::any_of(contracts, [&](const auto& c) { return c == inventory; }))
-                    rep.problems.push_back({"MC208", "policies", where, col + ": inventory must be an approved contract", {}, ""});
+                try {
+                    const auto contracts = resolve_contracts(job, true, false);
+                    if (std::ranges::find(contracts, inventory) == contracts.end())
+                        rep.problems.push_back({"MC208", "policies", where,
+                                                col + ": inventory must be an approved contract", {}, ""});
+                } catch (const std::exception&) {
+                    rep.problems.push_back({"MC208", "policies", where,
+                                            col + ": inventory must be an approved contract", {}, ""});
+                }
                 if (!job.at("params").contains("inventory") || job.at("params").at("inventory") != inventory)
-                    rep.problems.push_back({"MC208", "policies", where, col + ": params.inventory must name the same file", {}, ""});
+                    rep.problems.push_back({"MC208", "policies", where,
+                                            col + ": params.inventory must name the same file", {}, ""});
             } else {
                 if (decl.contains("inventory") || !decl.contains("requirements")) {
                     rep.problems.push_back({"MC208", "policies", where, col + ": invalid or absent bindings", {}, ""});
@@ -811,9 +831,11 @@ inline void check_policies(CheckReport& rep) {
                         rep.problems.push_back({"MC208", "policies", where, col + ": empty bindings", {}, ""});
                     for (const auto& req_id : bindings) {
                         if (ctx.retired_ids.contains(req_id))
-                            rep.problems.push_back({"MC208", "policies", where, cat_str(col, " binds retired requirement ", req_id), {}, ""});
+                            rep.problems.push_back({"MC208", "policies", where,
+                                                    cat_str(col, " binds retired requirement ", req_id), {}, ""});
                         else if (!ctx.live_ids.contains(req_id))
-                            rep.problems.push_back({"MC208", "policies", where, cat_str(col, " binds unknown requirement ", req_id), {}, ""});
+                            rep.problems.push_back({"MC208", "policies", where,
+                                                    cat_str(col, " binds unknown requirement ", req_id), {}, ""});
                     }
                 } catch (const std::exception& e) {
                     rep.problems.push_back({"MC208", "policies", where, col + ": " + e.what(), {}, ""});
@@ -823,7 +845,7 @@ inline void check_policies(CheckReport& rep) {
     }
 
     for (const auto& [name, p] : ctx.profiles) {
-        const string where = "config/profiles/" + name + ".json";
+        const string where = layout().profile_path(name);
         if (p.value("schema", 0) != 1)
             rep.problems.push_back({"MC208", "policies", where, "schema must be 1", {}, ""});
         if (!p.contains("requires") || !p.at("requires").is_object()) {
@@ -834,11 +856,11 @@ inline void check_policies(CheckReport& rep) {
             rep.problems.push_back({"MC208", "policies", where, "requires is empty", {}, ""});
 
         for (const auto& [key, req] : p.at("requires").items()) {
-            if (!fs::exists(fs::path("config/tasks") / (key + ".json"))) {
+            if (!fs::exists(layout().task_path(key))) {
                 rep.problems.push_back({"MC208", "policies", where, key + ": no task file", {}, ""});
                 continue;
             }
-            if (!ctx.tasks.contains(key)) continue;  // invalid task already reported by tasks module
+            if (!ctx.tasks.contains(key)) continue;
             const Json& job = ctx.tasks.at(key);
             try {
                 validate_requirement(req);
@@ -865,6 +887,10 @@ inline void check_policies(CheckReport& rep) {
             }
         }
 
+        if (p.value("strict_dag", false) && !ctx.dag.nodes.empty() && !ctx.dag.acyclic) {
+            rep.problems.push_back({"MC407", "policies", where, "dependency graph contains cycle", {}, ""});
+        }
+
         if (!p.contains("matrix")) continue;
         try {
             const auto& m = p.at("matrix");
@@ -878,7 +904,8 @@ inline void check_policies(CheckReport& rep) {
                 for (const auto& item : m.at("required")) {
                     const string id = item.get<string>();
                     if (!ctx.live_ids.contains(id))
-                        rep.problems.push_back({"MC208", "policies", where, "required row is not in the catalog: " + id, {}, ""});
+                        rep.problems.push_back({"MC208", "policies", where,
+                                                "required row is not in the catalog: " + id, {}, ""});
                 }
             }
         } catch (const std::exception& e) {
@@ -891,7 +918,9 @@ inline Capability capability_of(const Json& job) {
     for (const auto& tool : job.at("tools"))
         if (executable(tool.get<string>()).empty())
             return {"missing", "missing tool " + tool.get<string>()};
-    const fs::path file = fs::path("config/adapters") / (job.at("backend").get<string>() + ".probe");
+    const string backend = job.at("backend").get<string>();
+    if (is_builtin_backend(backend)) return {"probed-ok", "builtin " + backend + " runner"};
+    const fs::path file = layout().adapter_probe(backend);
     if (!fs::exists(file)) return {"present-unprobed", "no " + file.string()};
     Probe result = run_probe(file, 30);
     return {result.rc == 0 ? "probed-ok" : "probe-failed", result.detail};
@@ -923,10 +952,48 @@ inline void check_capability(CheckReport& rep) {
     }
 }
 
+inline void collect_dag_notices(CheckReport& rep) {
+    auto& ctx = rep.ctx;
+    if (ctx.dag.nodes.empty()) return;
+    const string gwhere = layout().graph_file;
+    if (!ctx.dag.acyclic) {
+        rep.notices.push_back({"dag", gwhere,
+                               "dependency cycle detected (" + std::to_string(ctx.dag.cycles.size()) + " SCC)"});
+    }
+    const auto orphans = orphan_modules(ctx.dag);
+    if (!orphans.empty()) {
+        string list;
+        for (size_t i = 0; i < orphans.size() && i < 5; ++i) {
+            if (i > 0) list += ", ";
+            list += orphans[i];
+        }
+        if (orphans.size() > 5) list += ", ...";
+        rep.notices.push_back({"dag", gwhere, "untested module nodes: " + list});
+    }
+    if (fs::exists(layout().graph_file)) {
+        try {
+            const DependencyGraph saved = graph_from_json(load_doc(layout().graph_file));
+            const GraphDiff diff = diff_graphs(saved, ctx.dag);
+            if (!diff.empty()) {
+                rep.notices.push_back({"dag", gwhere,
+                                       "topology drift vs saved graph (+" + std::to_string(diff.added_edges.size()) +
+                                           "/-" + std::to_string(diff.removed_edges.size()) + " edges)"});
+            }
+        } catch (const std::exception&) {
+            rep.notices.push_back({"dag", gwhere, "saved graph unreadable"});
+        }
+    }
+}
+
 inline CheckReport run_checks(const string& module_filter) {
     CheckReport rep;
     prepare_context(rep.ctx);
     const bool all = module_filter.empty();
+    if ((all || module_filter == "policies" || module_filter == "dag") &&
+        (layout().modern || fs::exists(layout().graph_file))) {
+        rep.ctx.dag = collect_project_dag();
+        collect_dag_notices(rep);
+    }
     if (all || module_filter == "version") check_version(rep);
     if (all || module_filter == "registry") check_registry(rep);
     if (all || module_filter == "tasks") check_tasks(rep);
@@ -940,7 +1007,7 @@ inline bool is_check_module(const string& name) {
            name == "policies" || name == "capability";
 }
 
-inline int check_cli(const string& module_filter, bool strict, bool json_out) {
+inline int check_cli(const string& module_filter, bool strict, bool json_out, bool agent_mode = false) {
     if (!module_filter.empty() && !is_check_module(module_filter))
         throw UsageError("MC101", "unknown check module: " + module_filter +
                                   " (expected: version, registry, tasks, policies, capability)");
@@ -960,7 +1027,7 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
         if (ctx.capability_incomplete && (all || module_filter == "capability")) {
             for (const auto& [name, counts] : ctx.profile_runnable) {
                 if (counts.first != counts.second) {
-                    rep.problems.push_back({"MC406", "capability", "config/profiles/" + name + ".json",
+                    rep.problems.push_back({"MC406", "capability", layout().profile_path(name),
                                             "incomplete capability (" + std::to_string(counts.first) + "/" +
                                                 std::to_string(counts.second) + " runnable)",
                                             {}, ""});
@@ -990,10 +1057,11 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
             if (!p.repro.empty()) item["repro"] = p.repro;
             probs.push_back(std::move(item));
         }
-        Json drift = Json::array(), unref = Json::array();
+        Json drift = Json::array(), unref = Json::array(), dag_notices = Json::array();
         for (const auto& n : rep.notices) {
             Json item = {{"module", n.module}, {"where", n.where}, {"what", n.what}};
             if (n.module == "registry") drift.push_back(std::move(item));
+            else if (n.module == "dag") dag_notices.push_back(std::move(item));
             else unref.push_back(std::move(item));
         }
         Json caps = Json::object();
@@ -1021,12 +1089,38 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
                     {"problems", probs},
                     {"drift", drift},
                     {"unreferenced", unref},
+                    {"dag", dag_notices},
                     {"capability", caps}};
         std::cout << out.dump(2) << '\n';
         return ok ? 0 : 1;
     }
 
-    std::cout << "tddmathcheck " TDDMATHCHECK_VERSION << "  self " << sha256(read_file("/proc/self/exe")) << "\n\nproject\n";
+    if (agent_mode) {
+        std::cout << "@STATE " << (ok ? "PASS" : "BLOCKED") << " check=" << (module_filter.empty() ? "all" : module_filter)
+                  << " rows=" << ctx.live_ids.size() << " tasks=" << (ctx.tasks.size() + ctx.task_errors.size()) << '\n';
+        for (const auto& p : rep.problems) {
+            std::cout << "@ERR   [" << p.code << "] " << p.where << ": " << p.what << '\n';
+        }
+        bool has_pin = false;
+        bool has_cycle = false;
+        for (const auto& p : rep.problems) {
+            if (p.code == "MC301" || p.code == "MC302") has_pin = true;
+            if (p.code == "MC407") has_cycle = true;
+        }
+        if (has_pin) {
+            std::cout << "@ACTION STOP_HUMAN_REVIEW | Contract or catalog pin changed. Stop and report @ERR to human.\n";
+        } else if (has_cycle) {
+            std::cout << "@ACTION BREAK_CYCLE | Remove dependency cycle, then run: tddmathcheck check\n";
+        } else if (!ok) {
+            std::cout << "@ACTION FIX_CONFIG | Resolve @ERR, then run: tddmathcheck check\n";
+        } else {
+            std::cout << "@ACTION DONE | Static coherence checks passed.\n";
+        }
+        return ok ? 0 : 1;
+    }
+
+    std::cout << "tddmathcheck " TDDMATHCHECK_VERSION << "  self " << sha256(read_file("/proc/self/exe"))
+              << "\n\nproject\n";
     std::cout << "  catalog      " << ctx.catalog_file << "   " << ctx.live_ids.size() << " rows, "
               << ctx.required_count << " required\n";
     std::cout << "  tombstones   " << ctx.tombstones << "\n";
@@ -1056,9 +1150,10 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
     }
     if (!rep.problems.empty()) std::cout << "\n";
 
-    std::vector<Notice> drift_list, unref_list;
+    std::vector<Notice> drift_list, unref_list, dag_list;
     for (const auto& n : rep.notices) {
         if (n.module == "registry") drift_list.push_back(n);
+        else if (n.module == "dag") dag_list.push_back(n);
         else unref_list.push_back(n);
     }
     if (!drift_list.empty()) {
@@ -1069,6 +1164,11 @@ inline int check_cli(const string& module_filter, bool strict, bool json_out) {
     if (!unref_list.empty()) {
         std::cout << "unreferenced\n";
         for (const auto& n : unref_list) std::cout << "  " << n.where << ": " << n.what << "\n";
+        std::cout << "\n";
+    }
+    if (!dag_list.empty()) {
+        std::cout << "topology\n";
+        for (const auto& n : dag_list) std::cout << "  " << n.where << ": " << n.what << "\n";
         std::cout << "\n";
     }
 

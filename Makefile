@@ -2,7 +2,7 @@ CXX ?= g++
 CLANGXX ?= clang++
 CLANG_TIDY ?= clang-tidy
 SHELLCHECK ?= shellcheck
-VERSION ?= 0.2.1
+VERSION ?= 0.3.0
 CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic
 CXXFLAGS += -DTDDMATHCHECK_VERSION='"$(VERSION)"'
 STATIC ?= -static
@@ -12,7 +12,7 @@ BIN := .build/tddmathcheck
 PROFILE ?= release
 PREFIX ?= /usr/local
 .DEFAULT_GOAL := all
-.PHONY: all build verify refresh gate pins scope lint sanitize test formal doc dev
+.PHONY: all build verify refresh gate pins scope lint sanitize test test-adopt test-context formal doc dev
 TEMPLATE_INPUTS := tools/embed_template.sh \
 	template/.gitignore template/Makefile template/lefthook.yml \
 	App.typ config/lib.typ config/matrix.json template/config/retired.jsonl template/config/approvals.jsonl \
@@ -26,18 +26,20 @@ build: $(BIN)
 .build/embedded_template.hpp: $(TEMPLATE_INPUTS)
 	@mkdir -p .build
 	@bash tools/embed_template.sh $@
-$(BIN): src/main.cpp $(wildcard src/*.hpp) .build/embedded_template.hpp third_party/nlohmann/json.hpp Makefile
+SRC_HEADERS := $(wildcard src/*.hpp src/*/*.hpp)
+$(BIN): src/main.cpp $(SRC_HEADERS) .build/embedded_template.hpp third_party/nlohmann/json.hpp Makefile
 	@mkdir -p .build
-	$(CXX) -isystem third_party -I.build $(CPPFLAGS) $(CXXFLAGS) $(REPRO) $< -o $@ $(LDFLAGS) $(STATIC)
+	$(CXX) -isystem third_party -Isrc -I.build $(CPPFLAGS) $(CXXFLAGS) $(REPRO) $< -o $@ $(LDFLAGS) $(STATIC)
 lint: .build/embedded_template.hpp
-	$(CLANG_TIDY) src/main.cpp -- -std=c++23 -isystem third_party -I.build -DTDDMATHCHECK_VERSION='"$(VERSION)"'
-	$(CXX) -fsyntax-only -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp
-	@if command -v $(CLANGXX) >/dev/null 2>&1; then $(CLANGXX) -fsyntax-only -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp; fi
+	$(CLANG_TIDY) src/main.cpp -- -std=c++23 -isystem third_party -Isrc -I.build -DTDDMATHCHECK_VERSION='"$(VERSION)"'
+	$(CXX) -fsyntax-only -Isrc -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp
+	@if command -v $(CLANGXX) >/dev/null 2>&1; then $(CLANGXX) -fsyntax-only -Isrc -I.build -isystem third_party $(CPPFLAGS) $(CXXFLAGS) -Werror src/main.cpp; fi
 	$(SHELLCHECK) -x tools/*.sh tests/*.sh config/adapters/*.sh config/adapters/*.probe .agents/hooks/stop.sh src/hello/hello.test.sh
 	$(SHELLCHECK) -s sh src/hello/hello.sh
+	bash tools/check_prose.sh
 sanitize: .build/embedded_template.hpp
 	@mkdir -p .build
-	$(CXX) -I.build -isystem third_party -std=c++23 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DTDDMATHCHECK_VERSION='"$(VERSION)"' src/main.cpp -o .build/tddmathcheck-san
+	$(CXX) -Isrc -I.build -isystem third_party -std=c++23 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DTDDMATHCHECK_VERSION='"$(VERSION)"' src/main.cpp -o .build/tddmathcheck-san
 	@.build/tddmathcheck-san --selftest
 verify refresh: build
 	@$(BIN) $@ "$(PROFILE)" $(if $(JSON),--json,)
@@ -51,6 +53,10 @@ test:
 	@$(MAKE) build
 	@bash tests/regression.sh
 	@bash tests/matrix.sh
+test-adopt: build
+	@bash tests/adopt.sh
+test-context: build
+	@bash tests/context_opt.sh
 formal: build
 	@bash tests/regression.sh --formal
 	@bash tests/matrix.sh

@@ -19,7 +19,7 @@ inline constexpr std::array<std::uint32_t, 64> K = {
 
 inline std::uint32_t rotr(std::uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
 
-}
+}  // namespace sha256_detail
 
 inline std::string sha256(std::string_view input) {
     std::array<std::uint32_t, 8> h = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -50,9 +50,23 @@ inline std::string sha256(std::string_view input) {
             const auto S0 = sha256_detail::rotr(a, 2) ^ sha256_detail::rotr(a, 13) ^ sha256_detail::rotr(a, 22);
             const auto maj = (a & b) ^ (a & c) ^ (b & c);
             const auto t2 = S0 + maj;
-            k = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+            k = g;
+            g = f;
+            f = e;
+            e = d + t1;
+            d = c;
+            c = b;
+            b = a;
+            a = t1 + t2;
         }
-        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += k;
+        h[0] += a;
+        h[1] += b;
+        h[2] += c;
+        h[3] += d;
+        h[4] += e;
+        h[5] += f;
+        h[6] += g;
+        h[7] += k;
     }
 
     static const char* hex = "0123456789abcdef";

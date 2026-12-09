@@ -8,13 +8,14 @@
 
 ## 快速开始（单文件二进制开箱即用）
 
-从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.2.1-x86_64-linux`（无运行时依赖），直接初始化一个平铺根目录项目：
+从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.3.0-x86_64-linux`（无运行时依赖），直接初始化项目或零侵入纳管已有仓库：
 
 ```sh
-chmod +x tddmathcheck-0.2.1-x86_64-linux
-./tddmathcheck-0.2.1-x86_64-linux --version
-./tddmathcheck-0.2.1-x86_64-linux init my-project
-cd my-project
+chmod +x tddmathcheck-0.3.0-x86_64-linux
+./tddmathcheck-0.3.0-x86_64-linux --version
+./tddmathcheck-0.3.0-x86_64-linux init my-project
+# 或零侵入纳管已有 Bun / pytest / Go / Cargo 仓库（生成 .tddmc/ 旁路）
+./tddmathcheck-0.3.0-x86_64-linux adopt my-existing-repo
 ```
 
 生成的项目直接把编排放在根目录，没有任何 `.md` 文档或多余外壳：
@@ -49,17 +50,21 @@ make doc        # 执行 verify 并编译 .build/specification.pdf
 
 | 命令 | 作用 |
 |---|---|
-| `tddmathcheck init [DIR] [--bin\|--no-bin]` | 在目标目录生成平铺项目骨架并自检；`--bin`/`--no-bin` 显式控制是否写入 `./bin/tddmathcheck` |
-| `tddmathcheck check [MODULE] [--strict] [--json]` | 执行静态检查（不写 `.build/evidence/`）。可选单跑 `version` \| `registry` \| `tasks` \| `policies` \| `capability`；`--strict` 将能力缺失或未引用任务视为阻塞 |
-| `tddmathcheck verify PROFILE [--json] [--no-report]` | 按政策执行全部任务、生成只读证据、执行一次 `gate` 复核并默认刷新 `.build/merged.json` |
-| `tddmathcheck refresh PROFILE [--json] [--no-report]` | 仅重跑过期任务（需设置 `TDDMATHCHECK_TOOLCHAIN_LOCK` 指向环境摘要文件才允许复用成功缓存） |
-| `tddmathcheck gate PROFILE [--json]` | 复核最近一次运行；若失效则逐项指出具体的 `subject`/`contract`/`adapter`/`tool`/`env`/`binding`/`artifact` 原因 |
-| `tddmathcheck report PROFILE [RC]` | 根据最近一次运行生成 `.build/merged.json` |
-| `tddmathcheck trace PROFILE [ID] [--json]` | 双向追踪某条需求或某个验证任务的所有证据边 |
-| `tddmathcheck pins [TASK...] [--json]` | 打印 `config/tasks/*.json` 当前的契约指纹（SHA-256） |
-| `tddmathcheck scope [PROFILE] [--json]` | 导出受保护的只读边界路径（政策、任务、适配器、契约、证据）与可写 `subjects` 路径 |
-| `tddmathcheck enroll ID TITLE [TASK...]` | 向 `config/matrix.json` 添加需求（可同时绑定非 `cases` 任务列） |
-| `tddmathcheck draft TASK` | 执行一次 `cases` 任务并把观测到的用例草拟进 `config/inventories/<module>.json` |
+| `tddmathcheck init [DIR] [--bare] [--bin\|--no-bin]` | 生成平铺项目骨架；`--bare` 仅生成最小 `.tddmc/` 旁路骨架，不碰根目录已有文件 |
+| `tddmathcheck adopt [DIR] [--from ECO] [--bin\|--no-bin]` | 零侵入纳管已有 `bun`/`pytest`/`go`/`cargo` 项目，自动探测 glob/lockfile、按顶层 suite 起草矩阵并采集依赖 DAG |
+| `tddmathcheck prime` | 打印面向 Flash Agent 的零样本协议卡片（`.tddmc/prime.txt`，不含越权治理命令） |
+| `tddmathcheck brief PROFILE [--max-failures N] [--json]` | 输出基于 DAG 传递约简与根因折叠的紧凑 1D 上下文简报（自动刷新 `.tddmc/run/brief.txt`） |
+| `tddmathcheck graph [--refresh] [--json] [--agent\|--verbose]` | 查看或只读重算项目依赖 DAG（Kahn 拓扑序、Tarjan 环检测、孤儿模块） |
+| `tddmathcheck check [MODULE] [--strict] [--json] [--agent\|--verbose]` | 执行静态检查（`version` \| `registry` \| `tasks` \| `policies` \| `capability`）；`--strict` 将能力缺失或未引用任务视为阻塞 |
+| `tddmathcheck verify PROFILE [--json] [--no-report] [--agent\|--verbose]` | 按拓扑序执行全部任务、产出只读证据、执行 `gate` 复核并更新 `merged.json` 与 `brief.txt`（`.tddmc/` 布局默认紧凑输出） |
+| `tddmathcheck refresh PROFILE [--json] [--no-report] [--agent\|--verbose]` | 仅重跑过期任务（需设置 `TDDMATHCHECK_TOOLCHAIN_LOCK` 才允许复用成功缓存） |
+| `tddmathcheck gate PROFILE [--json] [--agent\|--verbose]` | 复核最近一次运行证据；失效时输出细粒度原因 |
+| `tddmathcheck report PROFILE [RC]` | 根据最近一次运行生成 `merged.json` |
+| `tddmathcheck trace PROFILE [ID] [--json] [--agent\|--verbose]` | 双向追踪需求/任务的证据边及 DAG 最小依赖模块子图 |
+| `tddmathcheck pins [TASK...] [--json]` | 打印任务的契约指纹（SHA-256；`subjects` glob 仅锁规则本身） |
+| `tddmathcheck scope [PROFILE] [--json] [--agent\|--verbose]` | 导出受保护只读路径、`contract_globs`、`subject_globs` 与可写 `subjects` 路径 |
+| `tddmathcheck enroll ID TITLE [TASK...]` | 向 `matrix.json` 添加需求（可同时绑定非 inventory 任务列） |
+| `tddmathcheck draft TASK [--sync]` | 运行一次测试并更新清单（保留既有绑定；`--sync` 自动按顶层 suite 增量同步草案到 `matrix.json`） |
 | `tddmathcheck retire ID` | 校验未被任何列/清单/必需列表绑定后，追加墓碑到 `config/retired.jsonl` 并从目录移除 |
 | `tddmathcheck approve PROFILE [TASK...] --reason MSG` | 人工审阅 diff 后批准当前任务指纹与 `matrix.sha256`（默认要求交互式 TTY 确认，并追加审计记录到 `config/approvals.jsonl`；受控 CI 可设 `TDDMATHCHECK_APPROVE_NONINTERACTIVE=1`） |
 | `tddmathcheck --selftest` | 运行内置一致性与模块隔离负向自检 |
@@ -114,6 +119,8 @@ make sanitize           # 使用 ASan + UBSan 运行内置自检
 make check STRICT=1     # 五模块静态自洽性与全量能力检查
 make selftest           # 运行内置自检
 make test               # 运行原生回归测试（tests/regression.sh）与双向矩阵测试（tests/matrix.sh）
+make test-adopt         # 运行 bare 与 bun/pytest/go/cargo 四语言零侵入 adopt 端到端测试
+make test-context       # 运行 31 文件 / 80 用例上下文压缩与 DAG 根因折叠基准测试
 make formal             # 在临时隔离副本中运行全部原生 + Z3/CBMC/Rocq 正负路径测试
 make verify             # 运行 release 策略的全部 7 项义务
 make scope              # 导出受保护只读边界与可写 subject 列表

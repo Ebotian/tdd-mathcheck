@@ -1,14 +1,20 @@
-// Editing helpers. Every JSON in config/ can be written by a command instead of
-// by hand; the human supplies the judgment as arguments and reviews the diff.
+// Editing helpers: approve, generalized draft (--sync), retire, and enroll.
+#pragma once
 
-void write_json(const fs::path& path, const Json& value) {
-    const fs::path tmp = path.string() + ".tmp";
-    write_file(tmp, value.dump(2) + "\n");
-    fs::rename(tmp, path);
-}
+#include <cctype>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <vector>
 
-Json first_profile_with_matrix(string& name) {
-    for (const auto& entry : fs::directory_iterator("config/profiles")) {
+#include "core/inventory.hpp"
+#include "engine/matrix.hpp"
+#include "parsers/dispatch.hpp"
+
+inline Json first_profile_with_matrix(string& name) {
+    for (const auto& entry : fs::directory_iterator(layout().profiles_dir())) {
         if (entry.path().extension() != ".json") continue;
         Json p = Json::parse(read_file(entry.path()));
         if (p.contains("matrix")) {
@@ -19,11 +25,11 @@ Json first_profile_with_matrix(string& name) {
     throw UsageError("MC201", "no profile declares a matrix");
 }
 
-int approve(const string& name, const std::set<string>& only, const string& reason) {
+inline int approve(const string& name, const std::set<string>& only, const string& reason) {
     identifier(name);
     if (reason.find_first_not_of(" \t\r\n") == string::npos)
         throw UsageError("MC105", "approve requires a non-empty --reason <msg>");
-    const fs::path file = fs::path("config/profiles") / (name + ".json");
+    const fs::path file = layout().profile_path(name);
     if (!fs::exists(file)) throw UsageError("MC101", "unknown profile '" + name + "'" + available_profiles_suffix());
     Json p = Json::parse(read_file(file));
     if (!p.contains("requires") || !p.at("requires").is_object())
@@ -69,8 +75,7 @@ int approve(const string& name, const std::set<string>& only, const string& reas
     if (!noninteractive) {
         if (isatty(STDIN_FILENO) == 0)
             throw UsageError("MC105", "approve requires an interactive terminal (TTY)");
-        std::cerr << "profile: " << name << '\n'
-                  << "reason:  " << reason << '\n';
+        std::cerr << "profile: " << name << '\n' << "reason:  " << reason << '\n';
         for (const auto& [key, info] : task_changes.items()) {
             const string old_p = info.at("old_pin").get<string>();
             const string new_p = info.at("new_pin").get<string>();
@@ -85,11 +90,9 @@ int approve(const string& name, const std::set<string>& only, const string& reas
         }
         std::cerr << "Approve these policy changes? [y/N]: " << std::flush;
         string answer;
-        if (!std::getline(std::cin, answer))
-            throw UsageError("MC105", "approval aborted");
+        if (!std::getline(std::cin, answer)) throw UsageError("MC105", "approval aborted");
         for (char& ch : answer) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        if (answer != "y" && answer != "yes")
-            throw UsageError("MC105", "approval aborted");
+        if (answer != "y" && answer != "yes") throw UsageError("MC105", "approval aborted");
     }
 
     write_json(file, p);
@@ -102,59 +105,155 @@ int approve(const string& name, const std::set<string>& only, const string& reas
     if (matrix_changed) {
         audit["matrix"] = {{"old_sha256", old_matrix_sha}, {"new_sha256", new_matrix_sha}};
     }
-    fs::create_directories("config");
+    const fs::path approvals = layout().approvals_file();
+    if (!approvals.parent_path().empty()) fs::create_directories(approvals.parent_path());
     try {
         std::ofstream out;
         out.exceptions(std::ios::badbit | std::ios::failbit);
-        out.open("config/approvals.jsonl", std::ios::app | std::ios::binary);
+        out.open(approvals, std::ios::app | std::ios::binary);
         out << audit.dump() << '\n';
         out.close();
     } catch (const std::exception& e) {
-        throw InternalError("MC501", string("cannot append config/approvals.jsonl: ") + e.what());
+        throw InternalError("MC501", cat_str("cannot append ", approvals.string(), ": ", e.what()));
     }
 
     for (const auto& item : changed) std::cout << name << ": approved " << item << "\n";
-    std::cout << "recorded approval in config/approvals.jsonl\n";
+    std::cout << "recorded approval in " << approvals.string() << "\n";
     return 0;
 }
 
-int draft(const string& key) {
+inline int draft(const string& key, bool sync_matrix = false) {
     identifier(key);
-    if (!fs::exists(fs::path("config/tasks") / (key + ".json")))
+    const fs::path tp = layout().task_path(key);
+    if (!fs::exists(tp))
         throw UsageError("MC206", "unknown task '" + key + "'" + available_tasks_suffix());
     const Json job = task(key);
-    if (job.at("backend") != "cases") throw UsageError("MC101", key + ": only the cases backend has a draftable inventory");
+    const string backend = job.at("backend").get<string>();
+    if (!is_inventory_backend(backend))
+        throw UsageError("MC101", key + ": only inventory-backed test backends support draft");
     const fs::path inventory = relative_file(job.at("params").at("inventory").get<string>());
-    const fs::path stage = fs::path(".build/draft") / key;
+    const fs::path stage = fs::path(layout().draft_dir) / key;
     fs::remove_all(stage);
-    identity(job, stage);
+    fs::create_directories(stage);
+    const Json inputs = identity(job, stage);
+    std::set<string> occupied;
+    for (const auto& [fname, h] : inputs.at("files").items()) {
+        (void)h;
+        occupied.insert(fname);
+    }
+    WorkspaceLinksGuard links_guard;
+    links_guard.stage_links(job, stage, occupied);
     write_file(stage / "task.json", job.dump(2));
-    const int rc = execute(stage, fs::absolute(adapter(job)), job.at("seconds").get<unsigned>());
-    if (rc != 0) throw UsageError("MC403", key + ": harness exited " + std::to_string(rc) + ", see " + (stage / "run.log").string());
+
+    if (is_builtin_backend(backend)) {
+        const BuiltinRunOutcome run = run_builtin_runner(job, stage, true);
+        if (!run.parsed) {
+            links_guard.cleanup();
+            throw UsageError("MC403", key + ": harness failed (" + run.reason + "), see " +
+                                          (stage / "run.log").string());
+        }
+    } else {
+        const int rc = execute(stage, fs::absolute(adapter(job)), job.at("seconds").get<unsigned>());
+        if (rc != 0) {
+            links_guard.cleanup();
+            throw UsageError("MC403", key + ": harness exited " + std::to_string(rc) + ", see " +
+                                          (stage / "run.log").string());
+        }
+    }
+    links_guard.cleanup();
+
+    const string inv_scope = job.at("params").at("scope").get<string>();
     const Json produced = Json::parse(read_file(stage / "cases.json"));
-    std::set<string> already;
+    std::map<string, std::vector<string>> existing_bindings;
     if (fs::exists(inventory)) {
-        for (const auto& item : Json::parse(read_file(inventory)).at("cases"))
-            already.insert(item.at("id").get<string>());
+        const Json old_inv = load_doc(inventory);
+        for (const auto& item : load_inventory_entries(old_inv, old_inv.value("scope", inv_scope)))
+            existing_bindings[item.id] = item.requirements;
     }
-    Json cases = Json::array();
-    size_t added = 0, kept = 0;
+
+    Json matrix_doc;
+    std::set<string> matrix_live_ids;
+    const fs::path matrix_path = layout().matrix_file();
+    const bool has_matrix = sync_matrix && fs::exists(matrix_path);
+    if (has_matrix) {
+        matrix_doc = load_doc(matrix_path);
+        for (const auto& row : matrix_doc.value("requirements", Json::array())) {
+            matrix_live_ids.insert(row.at("id").get<string>());
+        }
+    }
+
+    std::map<string, string> suite_to_req;
+    std::map<string, size_t> suite_counts;
     for (const auto& item : produced.at("cases")) {
-        Json entry = {{"id", item.at("id")}};
-        if (item.contains("spec_ids")) entry["requirements"] = item.at("spec_ids");
-        else entry["requirements"] = Json::array({item.at("spec_id")});
-        cases.push_back(entry);
-        if (already.contains(item.at("id").get<string>())) ++kept;
-        else ++added;
+        const string suite = item.value("suite", string("default"));
+        suite_counts[suite]++;
     }
-    write_json(inventory, {{"scope", produced.value("scope", "")}, {"cases", cases}});
-    std::cout << key << ": drafted " << cases.size() << " cases into " << inventory.string()
-              << " (" << added << " new, " << kept << " already approved)\n"
-              << "review the diff; policy pin updates require explicit human review\n";
+
+    auto resolve_suite_req = [&](const string& suite) -> string {
+        if (suite_to_req.contains(suite)) return suite_to_req.at(suite);
+        const string base = sanitize_req_id(suite);
+        string cand = base;
+        // Avoid colliding with another suite mapping to the same sanitized name in this draft.
+        auto used_by_other = [&](const string& r) {
+            return std::ranges::any_of(suite_to_req, [&](const auto& kv) {
+                return kv.first != suite && kv.second == r;
+            });
+        };
+        size_t n = 2;
+        while (used_by_other(cand)) cand = base + "-" + std::to_string(n++);
+        suite_to_req[suite] = cand;
+        return cand;
+    };
+
+    std::vector<InventoryEntry> entries;
+    size_t added = 0, kept = 0, reqs_added = 0;
+    for (const auto& item : produced.at("cases")) {
+        const string cid = item.at("id").get<string>();
+        std::vector<string> reqs;
+        if (existing_bindings.contains(cid)) {
+            reqs = existing_bindings.at(cid);
+            ++kept;
+        } else if (item.contains("spec_ids") && !item.at("spec_ids").empty()) {
+            for (const auto& r : item.at("spec_ids")) reqs.push_back(r.get<string>());
+            ++added;
+        } else if (item.contains("spec_id") && item.at("spec_id").is_string() &&
+                   !item.at("spec_id").get<string>().empty()) {
+            reqs.push_back(item.at("spec_id").get<string>());
+            ++added;
+        } else {
+            const string suite = item.value("suite", string("default"));
+            const string req_id = resolve_suite_req(suite);
+            reqs.push_back(req_id);
+            if (has_matrix && !matrix_live_ids.contains(req_id)) {
+                matrix_live_ids.insert(req_id);
+                matrix_doc["requirements"].push_back(
+                    {{"id", req_id},
+                     {"title", "Suite " + suite + " (" + std::to_string(suite_counts[suite]) + " cases)"}});
+                ++reqs_added;
+            }
+            ++added;
+        }
+        entries.push_back({cid, std::move(reqs)});
+    }
+
+    if (!inventory.parent_path().empty()) fs::create_directories(inventory.parent_path());
+    const string out_scope = produced.value("scope", inv_scope);
+    const Json out_inv = (layout().modern && is_builtin_backend(backend))
+                             ? make_compact_inventory(out_scope, entries)
+                             : make_flat_inventory(out_scope, entries);
+    write_json(inventory, out_inv);
+    if (has_matrix && reqs_added > 0) write_json(matrix_path, matrix_doc);
+
+    std::cout << key << ": drafted " << entries.size() << " cases into " << inventory.string()
+              << " (" << added << " new, " << kept << " preserved)\n";
+    if (reqs_added > 0) {
+        std::cout << key << ": added " << reqs_added << " suite requirement(s) into " << matrix_path.string() << '\n';
+    }
+    std::cout << "review the diff; policy pin updates require explicit human review\n";
     return 0;
 }
 
-int retire(const string& id) {
+inline int retire(const string& id) {
     identifier(id);
     string prof;
     Json p = first_profile_with_matrix(prof);
@@ -191,25 +290,21 @@ int retire(const string& id) {
             const fs::path inv_path = relative_file(decl.at("inventory").get<string>());
             if (fs::exists(inv_path)) {
                 const Json inv = load_doc(inv_path);
-                if (inv.contains("cases") && inv.at("cases").is_array()) {
-                    for (const auto& item : inv.at("cases")) {
-                        if (item.contains("requirements") && item.at("requirements").is_array()) {
-                            for (const auto& r : item.at("requirements")) {
-                                if (r == id) {
-                                    string msg = col;
-                                    msg += " inventory still binds ";
-                                    msg += id;
-                                    msg += "; unbind it first";
-                                    throw UsageError("MC207", msg);
-                                }
-                            }
+                for (const auto& item : load_inventory_entries(inv, inv.value("scope", string{}))) {
+                    for (const auto& r : item.requirements) {
+                        if (r == id) {
+                            string msg = col;
+                            msg += " inventory still binds ";
+                            msg += id;
+                            msg += "; unbind it first";
+                            throw UsageError("MC207", msg);
                         }
                     }
                 }
             }
         }
     }
-    for (const auto& entry : fs::directory_iterator("config/profiles")) {
+    for (const auto& entry : fs::directory_iterator(layout().profiles_dir())) {
         if (entry.path().extension() != ".json") continue;
         const Json prof_doc = Json::parse(read_file(entry.path()));
         if (prof_doc.contains("matrix") && prof_doc.at("matrix").contains("required")) {
@@ -249,7 +344,7 @@ int retire(const string& id) {
     return 0;
 }
 
-int enroll_requirement(const string& id, const string& title, const std::set<string>& tasks) {
+inline int enroll_requirement(const string& id, const string& title, const std::set<string>& tasks) {
     identifier(id);
     if (title.find_first_not_of(" \t\r\n") == string::npos)
         throw UsageError("MC202", "requirement title must not be empty");
@@ -264,7 +359,8 @@ int enroll_requirement(const string& id, const string& title, const std::set<str
         if (!matrix.at("columns").contains(task_id)) throw UsageError("MC208", "no such task column: " + task_id);
         auto& decl = matrix["columns"][task_id];
         if (decl.contains("inventory"))
-            throw UsageError("MC208", task_id + " binds through its inventory; add the requirement to the case inventory instead");
+            throw UsageError("MC208",
+                             task_id + " binds through its inventory; add the requirement to the case inventory instead");
         if (!decl.contains("requirements")) decl["requirements"] = Json::array();
         decl["requirements"].push_back(id);
     }
