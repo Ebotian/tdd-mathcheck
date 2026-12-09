@@ -14,6 +14,7 @@
 #include "core/inventory.hpp"
 #include "dag/collectors.hpp"
 #include "engine/matrix.hpp"
+#include "parsers/types.hpp"
 
 struct Problem {
     string code;
@@ -563,6 +564,8 @@ inline void validate_inventory_static(CheckReport& rep, const string& where, con
                                     {}, ""});
             return;
         }
+        const string backend = job.at("backend").get<string>();
+        const bool check_inline = is_builtin_backend(backend);
         const auto entries = load_inventory_entries(inv, expected_scope);
         for (const auto& item : entries) {
             if (ctx.catalog_valid) {
@@ -575,6 +578,31 @@ inline void validate_inventory_static(CheckReport& rep, const string& where, con
                         rep.problems.push_back({"MC207", "tasks", inv_path,
                                                 cat_str("case ", item.id, " binds unknown requirement ", req_id),
                                                 {cat_str("enroll requirement with: tddmathcheck enroll ", req_id, " <title>")}, ""});
+                    }
+                }
+            }
+            if (check_inline) {
+                const size_t sep = item.id.find("::");
+                const std::string_view case_name =
+                    (sep == string::npos) ? std::string_view(item.id) : std::string_view(item.id).substr(sep + 2);
+                auto inline_ids = extract_inline_spec_ids(case_name);
+                if (!inline_ids.empty()) {
+                    std::ranges::sort(inline_ids);
+                    std::vector<string> exp_sorted = item.requirements;
+                    std::ranges::sort(exp_sorted);
+                    const bool conflict = (backend == "junit")
+                                              ? !std::ranges::includes(exp_sorted, inline_ids)
+                                              : (exp_sorted != inline_ids);
+                    if (conflict) {
+                        rep.problems.push_back(
+                            {"MC207",
+                             "tasks",
+                             inv_path,
+                             cat_str("case ", item.id, " inline binding [", join_string_array(Json(inline_ids)),
+                                     "] conflicts with inventory binding [", join_string_array(Json(exp_sorted)),
+                                     "]"),
+                             {"align inventory binding with inline [REQ:ID] tag or update the test name"},
+                             "tddmathcheck check tasks"});
                     }
                 }
             }

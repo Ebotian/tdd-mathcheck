@@ -1,6 +1,7 @@
 // Zero-dependency strict JUnit XML parser for bun test, pytest, cargo-nextest, etc.
 #pragma once
 
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <set>
@@ -288,7 +289,9 @@ inline void collect_cases(const std::vector<XmlNode>& arena, std::vector<Observe
                         if (prop.tag == "property" && prop.attrs.contains("name") &&
                             prop.attrs.at("name") == "spec_id" && prop.attrs.contains("value")) {
                             const string val = trim_ws(prop.attrs.at("value"));
-                            if (!val.empty()) spec_ids.push_back(val);
+                            if (!val.empty() && std::ranges::find(spec_ids, val) == spec_ids.end()) {
+                                spec_ids.push_back(val);
+                            }
                         }
                     }
                 }

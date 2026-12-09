@@ -8,14 +8,14 @@
 
 ## 快速开始（单文件二进制开箱即用）
 
-从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.3.1-x86_64-linux`（无运行时依赖），直接初始化项目或零侵入纳管已有仓库：
+从 [GitHub Releases](https://github.com/Ebotian/tdd-mathcheck/releases) 下载静态链接二进制 `tddmathcheck-0.3.2-x86_64-linux`（无运行时依赖），直接初始化项目或零侵入纳管已有仓库：
 
 ```sh
-chmod +x tddmathcheck-0.3.1-x86_64-linux
-./tddmathcheck-0.3.1-x86_64-linux --version
-./tddmathcheck-0.3.1-x86_64-linux init my-project
+chmod +x tddmathcheck-0.3.2-x86_64-linux
+./tddmathcheck-0.3.2-x86_64-linux --version
+./tddmathcheck-0.3.2-x86_64-linux init my-project
 # 或零侵入纳管已有 Bun / pytest / Go / Cargo 仓库（生成 .tddmc/ 旁路）
-./tddmathcheck-0.3.1-x86_64-linux adopt my-existing-repo
+./tddmathcheck-0.3.2-x86_64-linux adopt my-existing-repo
 ```
 
 生成的项目直接把编排放在根目录，没有任何 `.md` 文档或多余外壳：
@@ -97,6 +97,8 @@ make doc        # 执行 verify 并编译 .build/specification.pdf
 ## 需求与验证的双向矩阵
 
 `config/matrix.json` 维护需求目录与非 `cases` 列绑定；`cases` 列绑定独立清单（如 `config/inventories/hello.json`），支持单个 `spec_id` 或非空无重复的 `spec_ids`。观测用例与已批准清单按 `(id, requirements)` 比对，缺项报 `missing`、多项报 `extra`、重绑报 `rebound`。
+
+对于内置测试后端（`junit`、`tap`、`go-test`、`cargo-test`），仅显式 `[REQ:ID]`（或 `[REQ:ID1,ID2]`）前缀标签与 JUnit `<property name="spec_id">` 会被识别为内联需求绑定；自然语言方括号（如 `[chart]`）与 pytest 参数化后缀（如 `[UTF-8]`）不会触发误绑。`adopt`、`draft` 与静态 `check tasks` 与 `verify` 保持一致的绑定校验语义，在 `approve` 前即可拦截 `MC207` 绑定冲突。
 
 各 profile 的 `matrix.required` 决定门禁必须满足的需求行：
 - 行状态：`supported`（全部关联边在范围内获支持）、`counterexample`、`partial-profile`、`outside-profile`、`uncovered`、`open`。

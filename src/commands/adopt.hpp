@@ -256,41 +256,76 @@ inline int adopt_project(const fs::path& dir, const string& from_eco, int bin_mo
                                       (stage / "run.log").string());
     }
 
-    // Aggregate observed cases by top-level suite into matrix requirements & inventory.
-    std::map<string, std::vector<ObservedCase>> by_suite;
+    // Aggregate observed cases by explicit [REQ:ID] tags or top-level suite into matrix requirements & inventory.
     std::vector<string> suite_order;
+    std::set<string> seen_suites;
+    std::set<string> suites_needing_default;
     for (const auto& c : run.observed.cases) {
         const string s = c.suite.empty() ? "default" : c.suite;
-        if (!by_suite.contains(s)) suite_order.push_back(s);
-        by_suite[s].push_back(c);
+        if (seen_suites.insert(s).second) suite_order.push_back(s);
+        if (c.spec_ids.empty()) suites_needing_default.insert(s);
     }
 
-    std::set<string> used_reqs;
+    std::set<string> used_suite_reqs;
     std::map<string, string> suite_to_req;
-    Json requirements = Json::array();
-    Json required_ids = Json::array();
+    std::map<string, string> req_suite_name;
     for (const auto& s : suite_order) {
+        if (!suites_needing_default.contains(s)) continue;
         const string base = sanitize_req_id(s);
         string req_id = base;
         size_t n = 2;
-        while (!used_reqs.insert(req_id).second) req_id = base + "-" + std::to_string(n++);
+        while (!used_suite_reqs.insert(req_id).second) req_id = base + "-" + std::to_string(n++);
         suite_to_req[s] = req_id;
-        const size_t ncases = by_suite[s].size();
-        requirements.push_back(
-            {{"id", req_id},
-             {"title", cat_str("Suite ", s, " (", std::to_string(ncases), ncases == 1 ? " case)" : " cases)")}});
-        required_ids.push_back(req_id);
+        req_suite_name[req_id] = s;
     }
 
+    std::vector<string> req_order;
+    std::set<string> req_seen;
+    std::map<string, size_t> req_case_count;
     std::vector<InventoryEntry> inv_entries;
     inv_entries.reserve(run.observed.cases.size());
     for (const auto& c : run.observed.cases) {
-        const string s = c.suite.empty() ? "default" : c.suite;
-        const string& req_id = suite_to_req.at(s);
-        inv_entries.push_back({c.id, {req_id}});
+        std::vector<string> reqs;
+        if (!c.spec_ids.empty()) {
+            std::set<string> uniq;
+            for (const auto& r : c.spec_ids) {
+                identifier(r);
+                if (uniq.insert(r).second) reqs.push_back(r);
+            }
+        } else {
+            const string s = c.suite.empty() ? "default" : c.suite;
+            reqs.push_back(suite_to_req.at(s));
+        }
+        for (const auto& r : reqs) {
+            if (req_seen.insert(r).second) req_order.push_back(r);
+            ++req_case_count[r];
+        }
+        inv_entries.push_back({c.id, std::move(reqs)});
     }
 
-    write_json(sidecar / "inventories/unit.json", make_compact_inventory("unit", inv_entries));
+    Json requirements = Json::array();
+    Json required_ids = Json::array();
+    for (const auto& req_id : req_order) {
+        const size_t ncases = req_case_count[req_id];
+        const string count_str = cat_str(" (", std::to_string(ncases), ncases == 1 ? " case)" : " cases)");
+        const string title = req_suite_name.contains(req_id)
+                                 ? cat_str("Suite ", req_suite_name.at(req_id), count_str)
+                                 : cat_str("Requirement ", req_id, count_str);
+        requirements.push_back({{"id", req_id}, {"title", title}});
+        required_ids.push_back(req_id);
+    }
+
+    const Json inv_json = make_compact_inventory("unit", inv_entries);
+    const Json self_check = evaluate_inventory(inv_json, run.observed, "unit");
+    const string check_outcome = self_check.value("outcome", string{});
+    if (check_outcome == "invalid-report" || !self_check.value("missing", Json::array()).empty() ||
+        !self_check.value("extra", Json::array()).empty() ||
+        !self_check.value("rebound", Json::array()).empty()) {
+        const string reason = self_check.value("reason", check_outcome);
+        throw UsageError("MC207", "adopt inventory self-check failed: " + reason);
+    }
+
+    write_json(sidecar / "inventories/unit.json", inv_json);
     const Json matrix_doc = {
         {"schema", 1},
         {"requirements", requirements},
@@ -317,8 +352,8 @@ inline int adopt_project(const fs::path& dir, const string& from_eco, int bin_mo
 
     std::cout << "adopted " << eco << " project into " << (dir == "." ? ".tddmc/" : (dir / ".tddmc/").string()) << '\n'
               << "  task       unit (" << plan.backend << ")\n"
-              << "  suites     " << suite_order.size()
-              << (suite_order.size() == 1 ? " requirement, " : " requirements, ") << inv_entries.size()
+              << "  suites     " << requirements.size()
+              << (requirements.size() == 1 ? " requirement, " : " requirements, ") << inv_entries.size()
               << (inv_entries.size() == 1 ? " case drafted\n" : " cases drafted\n");
     if (!dag.nodes.empty()) {
         std::cout << "  dag        " << dag.nodes.size() << " nodes (" << dag.generator << "), acyclic="

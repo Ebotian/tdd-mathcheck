@@ -134,9 +134,14 @@ inline string join_set(const std::set<string>& values) {
     return out;
 }
 
+inline bool is_valid_identifier(std::string_view id) {
+    return !id.empty() && id != "." && id != ".." &&
+           id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-_.") ==
+               std::string_view::npos;
+}
+
 inline void identifier(const string& id) {
-    if (id.empty() || id == "." || id == ".." ||
-        id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-_.") != string::npos)
+    if (!is_valid_identifier(id))
         throw UsageError("MC102", "invalid identifier: " + id);
 }
 

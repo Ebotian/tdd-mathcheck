@@ -327,9 +327,18 @@ inline int verify(const string& name, const Json& p, bool reuse, bool json_out, 
                 if (!reason_str.empty()) std::cerr << "  reason: " << reason_str << '\n';
                 if (evidence.contains("assessment")) {
                     const auto& a = evidence.at("assessment");
-                    for (const auto* field : {"missing", "extra", "rebound"}) {
+                    for (const auto* field : {"missing", "extra"}) {
                         if (a.contains(field) && !a.at(field).empty())
                             std::cerr << "  " << field << ": " << join_string_array(a.at(field)) << '\n';
+                    }
+                    if (a.contains("rebound") && a.at("rebound").is_array()) {
+                        for (const auto& rb : a.at("rebound")) {
+                            if (!rb.is_object()) continue;
+                            std::cerr << "  rebound: " << rb.value("id", string{})
+                                      << " (expected [" << join_string_array(rb.value("expected", Json::array()))
+                                      << "], actual [" << join_string_array(rb.value("actual", Json::array()))
+                                      << "])\n";
+                        }
                     }
                     if (a.contains("cases") && a.at("cases").is_array()) {
                         for (const auto& c : a.at("cases")) {

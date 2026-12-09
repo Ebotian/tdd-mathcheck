@@ -219,6 +219,42 @@ inline int selftest() {
     run("invalid approval audit log entry rejected", [] {
         put("config/approvals.jsonl", "{\"schema\":1,\"profile\":\"p\",\"reason\":\"\"}\n");
     }, false, "MC205");
+    run_mod("tasks allows natural [chart] in builtin junit inventory", "tasks", [] {
+        Json job = {
+            {"schema", 1},
+            {"id", "ob"},
+            {"backend", "junit"},
+            {"statement", "a case passes"},
+            {"scope", {{"coverage", "complete"}}},
+            {"assumptions", {"fixture"}},
+            {"contracts", {"inv.json"}},
+            {"subjects", {"sub.sh"}},
+            {"params", {{"command", "true"}, {"report_file", "junit.xml"}, {"scope", "m"}, {"inventory", "inv.json"}}},
+            {"tools", {"bash"}},
+            {"env", {"PATH"}},
+            {"seconds", 5}};
+        put("config/tasks/ob.json", job.dump(2));
+        put("inv.json", R"({"scope":"m","cases":[{"id":"s::extracts Braille [chart]","requirements":["R-1"]}]})");
+    }, true, "");
+    run_mod("tasks catches inline [REQ:ID] conflict in builtin junit inventory", "tasks", [] {
+        Json job = {
+            {"schema", 1},
+            {"id", "ob"},
+            {"backend", "junit"},
+            {"statement", "a case passes"},
+            {"scope", {{"coverage", "complete"}}},
+            {"assumptions", {"fixture"}},
+            {"contracts", {"inv.json"}},
+            {"subjects", {"sub.sh"}},
+            {"params", {{"command", "true"}, {"report_file", "junit.xml"}, {"scope", "m"}, {"inventory", "inv.json"}}},
+            {"tools", {"bash"}},
+            {"env", {"PATH"}},
+            {"seconds", 5}};
+        put("config/tasks/ob.json", job.dump(2));
+        put("config/matrix.json",
+            R"({"schema":1,"requirements":[{"id":"R-1","title":"one"},{"id":"R-2","title":"two"}],"columns":{"ob":{"inventory":"inv.json"}}})");
+        put("inv.json", R"({"scope":"m","cases":[{"id":"s::[REQ:R-2] explicit","requirements":["R-1"]}]})");
+    }, true, "conflicts with inventory binding");
 
     // Unit tests for new modular components: globs, parsers, assessment, DAG, workspace_links.
     run_unit("unit: controlled glob + dual pin semantics", [&] {
@@ -300,6 +336,41 @@ inline int selftest() {
             "test tests::it_skips ... ignored\n";
         const ObservedReport cr = parse_cargo_test(cargo_txt, "unit");
         return cr.cases.size() == 2 && cr.cases[0].suite == "src/lib.rs" && cr.cases[1].status == "skipped";
+    });
+
+    run_unit("unit: inline [REQ:ID] parsing ignores natural brackets and parametrization", [&] {
+        for (const auto* ignored : {"extracts Braille [chart]",
+                                    "param[0]",
+                                    "handles [GET] and [CORE]",
+                                    "lowercase [req:PTY-TUI]",
+                                    "test_add[1-2-3]",
+                                    "test_http[UTF-8]",
+                                    "empty [REQ:]",
+                                    "bad space [REQ:bad id]",
+                                    "dotdot [REQ:..]",
+                                    "partial [REQ:A,bad id]"}) {
+            if (!extract_inline_spec_ids(ignored).empty()) return false;
+        }
+        if (extract_inline_spec_ids("[REQ:PTY-TUI]") != std::vector<string>{"PTY-TUI"}) return false;
+        if (extract_inline_spec_ids("[REQ:R-1,R-2]") != std::vector<string>{"R-1", "R-2"}) return false;
+        if (extract_inline_spec_ids("[REQ:A] middle [REQ:B] [REQ:A]") != std::vector<string>{"A", "B"}) return false;
+        if (extract_inline_spec_ids("[outer [REQ:GOOD]]") != std::vector<string>{"GOOD"}) return false;
+
+        const string xml = R"(<?xml version="1.0"?>
+<testsuites>
+  <testsuite name="test/tui.test.ts" tests="2">
+    <testcase name="renders Braille [chart] and [CORE]" classname="tui" />
+    <testcase name="[REQ:A] with props" classname="tui">
+      <properties>
+        <property name="spec_id" value="A" />
+        <property name="spec_id" value="B" />
+      </properties>
+    </testcase>
+  </testsuite>
+</testsuites>)";
+        const ObservedReport jr = parse_junit_xml(xml, "unit");
+        return jr.cases.size() == 2 && jr.cases[0].spec_ids.empty() &&
+               jr.cases[1].spec_ids == std::vector<string>{"A", "B"};
     });
 
     run_unit("unit: inventory evaluator catches missing, extra, failed, skipped", [&] {
@@ -396,9 +467,76 @@ inline int selftest() {
             {"diagnostics", Json::array({{{"code", "MC301"}, {"what", "contract pin not yet frozen 'unit'"}}})}};
         const string unfrozen_brief =
             build_agent_brief("local", policy, &run_ok, &gate_unfrozen, DependencyGraph{});
-        return unfrozen_brief.contains("@PENDING") &&
-               unfrozen_brief.contains("@ACTION STOP_INITIAL_FREEZE") &&
-               !unfrozen_brief.contains("@DRIFT");
+        if (!unfrozen_brief.contains("@PENDING") ||
+            !unfrozen_brief.contains("@ACTION STOP_INITIAL_FREEZE") ||
+            unfrozen_brief.contains("@DRIFT")) {
+            return false;
+        }
+
+        auto lower_copy = [](string s) {
+            for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return s;
+        };
+
+        const Json run_rebound = {
+            {"run", "run-wb"},
+            {"accepted_at_run", false},
+            {"policy", sha256(policy.dump())},
+            {"tasks",
+             {{"unit",
+               {{"accepted_at_run", false},
+                {"outcome", "inventory-mismatch"},
+                {"assessment",
+                 {{"outcome", "inventory-mismatch"},
+                  {"missing", Json::array()},
+                  {"extra", Json::array()},
+                  {"rebound", Json::array({{{"id", "test/tui.test.ts::c1"},
+                                            {"expected", {"PTY-TUI"}},
+                                            {"actual", {"OTHER"}}}})},
+                  {"cases", Json::array({{{"id", "test/tui.test.ts::c1"},
+                                          {"requirements", {"PTY-TUI"}},
+                                          {"status", "wrong-binding"},
+                                          {"message", nullptr}}})}}}}}}}};
+        const Json policy_with_unit = {{"schema", 1}, {"requires", {{"unit", {{"kind", "tested"}, {"pin", "p"}}}}}};
+        Json run_rebound_matching_policy = run_rebound;
+        run_rebound_matching_policy["policy"] = sha256(policy_with_unit.dump());
+        const string wb_brief =
+            build_agent_brief("local", policy_with_unit, &run_rebound_matching_policy, nullptr, DependencyGraph{});
+        const string wb_lower = lower_copy(wb_brief);
+        if (!wb_brief.contains("wrong-binding (expected [PTY-TUI], actual [OTHER])") ||
+            !wb_brief.contains("@ACTION STOP_HUMAN_REVIEW") ||
+            wb_brief.contains("EDIT_RW_AND_VERIFY") ||
+            wb_lower.contains("approve") || wb_lower.contains("retire")) {
+            return false;
+        }
+
+        const Json run_extra = {
+            {"run", "run-ex"},
+            {"accepted_at_run", false},
+            {"policy", sha256(policy_with_unit.dump())},
+            {"tasks",
+             {{"unit",
+               {{"accepted_at_run", false},
+                {"outcome", "inventory-mismatch"},
+                {"assessment",
+                 {{"outcome", "inventory-mismatch"},
+                  {"missing", Json::array()},
+                  {"extra", {"test/tui.test.ts::extra"}},
+                  {"rebound", Json::array()},
+                  {"cases", Json::array()}}}}}}}};
+        const string ex_brief =
+            build_agent_brief("local", policy_with_unit, &run_extra, nullptr, DependencyGraph{});
+        const string ex_lower = lower_copy(ex_brief);
+        if (!ex_brief.contains("@ACTION STOP_HUMAN_REVIEW") ||
+            ex_brief.contains("EDIT_RW_AND_VERIFY") ||
+            ex_lower.contains("approve") || ex_lower.contains("retire")) {
+            return false;
+        }
+
+        const Json stale_policy = {{"schema", 1}, {"requires", {{"unit", {{"kind", "tested"}, {"pin", "p2"}}}}}};
+        const string stale_wb_brief =
+            build_agent_brief("local", stale_policy, &run_rebound_matching_policy, nullptr, DependencyGraph{});
+        return stale_wb_brief.contains("@ACTION RUN_VERIFY");
     });
 
     std::cout << (failed == 0 ? "selftest: ok\n" : "selftest: FAILED\n");

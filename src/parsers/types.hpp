@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cctype>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,23 +67,45 @@ inline string sanitize_req_id(std::string_view raw_suite) {
 }
 
 inline std::vector<string> extract_inline_spec_ids(std::string_view text) {
+    static constexpr std::string_view kPrefix = "[REQ:";
     std::vector<string> ids;
+    std::set<string> seen;
     size_t pos = 0;
     while (pos < text.size()) {
-        const size_t open = text.find('[', pos);
+        const size_t open = text.find(kPrefix, pos);
         if (open == std::string_view::npos) break;
-        const size_t close = text.find(']', open + 1);
+        const size_t body_start = open + kPrefix.size();
+        const size_t close = text.find(']', body_start);
         if (close == std::string_view::npos) break;
-        const string candidate = trim_ws(text.substr(open + 1, close - open - 1));
-        if (!candidate.empty() && !candidate.contains(' ')) {
-            bool valid = true;
-            for (unsigned char ch : candidate) {
-                if (std::isalnum(ch) == 0 && ch != '-' && ch != '_' && ch != '.') {
-                    valid = false;
+
+        const std::string_view payload = text.substr(body_start, close - body_start);
+        const size_t nested = payload.find('[');
+        if (nested != std::string_view::npos) {
+            pos = body_start + nested;
+            continue;
+        }
+
+        if (!payload.empty()) {
+            std::vector<string> parsed;
+            bool all_valid = true;
+            size_t tok_start = 0;
+            while (tok_start <= payload.size()) {
+                const size_t comma = payload.find(',', tok_start);
+                const size_t tok_end = (comma == std::string_view::npos) ? payload.size() : comma;
+                const std::string_view token = payload.substr(tok_start, tok_end - tok_start);
+                if (!is_valid_identifier(token)) {
+                    all_valid = false;
                     break;
                 }
+                parsed.emplace_back(token);
+                if (comma == std::string_view::npos) break;
+                tok_start = comma + 1;
             }
-            if (valid) ids.push_back(candidate);
+            if (all_valid) {
+                for (auto& id : parsed) {
+                    if (seen.insert(id).second) ids.push_back(std::move(id));
+                }
+            }
         }
         pos = close + 1;
     }

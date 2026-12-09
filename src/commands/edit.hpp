@@ -1,6 +1,7 @@
 // Editing helpers: approve, generalized draft (--sync), retire, and enroll.
 #pragma once
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -178,6 +179,7 @@ inline int draft(const string& key, bool sync_matrix = false) {
 
     Json matrix_doc;
     std::set<string> matrix_live_ids;
+    std::set<string> matrix_retired_ids;
     const fs::path matrix_path = layout().matrix_file();
     const bool has_matrix = sync_matrix && fs::exists(matrix_path);
     if (has_matrix) {
@@ -185,13 +187,49 @@ inline int draft(const string& key, bool sync_matrix = false) {
         for (const auto& row : matrix_doc.value("requirements", Json::array())) {
             matrix_live_ids.insert(row.at("id").get<string>());
         }
+        const fs::path retired_path = layout().retired_file();
+        if (fs::exists(retired_path)) {
+            std::istringstream rlines(read_file(retired_path));
+            for (string line; std::getline(rlines, line);) {
+                if (line.find_first_not_of(" \t\r") == string::npos) continue;
+                try {
+                    const Json entry = Json::parse(line);
+                    if (entry.is_object() && entry.contains("id") && entry.at("id").is_string()) {
+                        matrix_retired_ids.insert(entry.at("id").get<string>());
+                    }
+                } catch (const std::exception&) {
+                    continue;
+                }
+            }
+        }
     }
+
+    auto extract_observed_reqs = [](const Json& item) -> std::vector<string> {
+        std::vector<string> raw;
+        if (item.contains("spec_ids") && !item.at("spec_ids").empty()) {
+            for (const auto& r : item.at("spec_ids")) raw.push_back(r.get<string>());
+        } else if (item.contains("spec_id") && item.at("spec_id").is_string() &&
+                   !item.at("spec_id").get<string>().empty()) {
+            raw.push_back(item.at("spec_id").get<string>());
+        }
+        std::vector<string> uniq_reqs;
+        std::set<string> seen;
+        for (const auto& r : raw) {
+            identifier(r);
+            if (seen.insert(r).second) uniq_reqs.push_back(r);
+        }
+        return uniq_reqs;
+    };
 
     std::map<string, string> suite_to_req;
     std::map<string, size_t> suite_counts;
+    std::map<string, size_t> explicit_req_counts;
     for (const auto& item : produced.at("cases")) {
         const string suite = item.value("suite", string("default"));
         suite_counts[suite]++;
+        for (const auto& r : extract_observed_reqs(item)) {
+            explicit_req_counts[r]++;
+        }
     }
 
     auto resolve_suite_req = [&](const string& suite) -> string {
@@ -210,20 +248,49 @@ inline int draft(const string& key, bool sync_matrix = false) {
         return cand;
     };
 
+    struct DraftBindingConflict {
+        string case_id;
+        std::vector<string> expected;
+        std::vector<string> observed;
+    };
+    std::vector<DraftBindingConflict> binding_conflicts;
+    std::vector<std::pair<string, string>> retired_conflicts;
+
     std::vector<InventoryEntry> entries;
     size_t added = 0, kept = 0, reqs_added = 0;
     for (const auto& item : produced.at("cases")) {
         const string cid = item.at("id").get<string>();
+        const std::vector<string> obs_reqs = extract_observed_reqs(item);
         std::vector<string> reqs;
         if (existing_bindings.contains(cid)) {
             reqs = existing_bindings.at(cid);
             ++kept;
-        } else if (item.contains("spec_ids") && !item.at("spec_ids").empty()) {
-            for (const auto& r : item.at("spec_ids")) reqs.push_back(r.get<string>());
-            ++added;
-        } else if (item.contains("spec_id") && item.at("spec_id").is_string() &&
-                   !item.at("spec_id").get<string>().empty()) {
-            reqs.push_back(item.at("spec_id").get<string>());
+            if (!obs_reqs.empty()) {
+                std::vector<string> exp_sorted = reqs;
+                std::vector<string> obs_sorted = obs_reqs;
+                std::ranges::sort(exp_sorted);
+                std::ranges::sort(obs_sorted);
+                if (exp_sorted != obs_sorted) {
+                    binding_conflicts.push_back({cid, std::move(exp_sorted), std::move(obs_sorted)});
+                }
+            }
+        } else if (!obs_reqs.empty()) {
+            reqs = obs_reqs;
+            if (has_matrix) {
+                for (const auto& req_id : reqs) {
+                    if (matrix_retired_ids.contains(req_id)) {
+                        retired_conflicts.emplace_back(cid, req_id);
+                    } else if (!matrix_live_ids.contains(req_id)) {
+                        matrix_live_ids.insert(req_id);
+                        const size_t ncases = explicit_req_counts[req_id];
+                        matrix_doc["requirements"].push_back(
+                            {{"id", req_id},
+                             {"title", cat_str("Requirement ", req_id, " (", std::to_string(ncases),
+                                               ncases == 1 ? " case)" : " cases)")}});
+                        ++reqs_added;
+                    }
+                }
+            }
             ++added;
         } else {
             const string suite = item.value("suite", string("default"));
@@ -253,7 +320,22 @@ inline int draft(const string& key, bool sync_matrix = false) {
     std::cout << key << ": drafted " << entries.size() << " cases into " << inventory.string()
               << " (" << added << " new, " << kept << " preserved)\n";
     if (reqs_added > 0) {
-        std::cout << key << ": added " << reqs_added << " suite requirement(s) into " << matrix_path.string() << '\n';
+        std::cout << key << ": added " << reqs_added << " requirement(s) into " << matrix_path.string() << '\n';
+    }
+    if (!binding_conflicts.empty() || !retired_conflicts.empty()) {
+        for (const auto& c : binding_conflicts) {
+            std::cerr << inventory.string() << ": error[MC207]: binding conflict for '" << c.case_id
+                      << "': inventory expects [" << join_string_array(Json(c.expected)) << "] but test emits ["
+                      << join_string_array(Json(c.observed)) << "]\n"
+                      << "  note[MC207]: verify will report wrong-binding until the inventory binding or test tag is "
+                         "reconciled\n";
+        }
+        for (const auto& [cid, rid] : retired_conflicts) {
+            std::cerr << inventory.string() << ": error[MC207]: case '" << cid << "' emits retired requirement '"
+                      << rid << "'\n"
+                      << "  note[MC207]: replace with an active requirement ID in the test tag\n";
+        }
+        return 1;
     }
     std::cout << "review the diff; policy pin updates require explicit human review\n";
     return 0;

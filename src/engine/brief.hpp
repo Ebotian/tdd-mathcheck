@@ -20,7 +20,7 @@ inline string_view prime_text() {
            "  MC403        -> @ACTION EDIT_RW_AND_VERIFY (fix @FAIL in @RW, run verify <profile>)\n"
            "  MC404        -> @ACTION RUN_VERIFY (stale evidence; run verify <profile>)\n"
            "  MC407        -> @ACTION BREAK_CYCLE (remove @CYCLE import in @RW, run verify <profile>)\n"
-           "  MC301|MC302  -> @ACTION STOP_HUMAN_REVIEW (contract/catalog drift; stop & report to human)\n";
+           "  MC301|MC302  -> @ACTION STOP_HUMAN_REVIEW (contract/catalog drift or @RO mismatch; stop & report)\n";
 }
 
 inline int prime_cli() {
@@ -58,10 +58,19 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
     bool has_pending_freeze = false;
     bool has_cycle_err = false;
     bool has_stale = false;
+    bool has_wrong_binding = false;
+    bool has_inventory_mismatch = false;
+    bool has_rw_failure = false;
+    bool report_policy_stale = false;
 
     if (run_report != nullptr && run_report->is_object()) {
         run_id = run_report->value("run", string("?"));
         ok = run_report->value("accepted_at_run", false);
+        if (run_report->contains("policy") && run_report->at("policy").is_string() &&
+            run_report->at("policy").get<string>() != sha256(policy.dump())) {
+            report_policy_stale = true;
+            has_stale = true;
+        }
         const auto& tasks_obj = run_report->value("tasks", Json::object());
         for (const auto& [key, req] : policy.at("requires").items()) {
             (void)req;
@@ -70,6 +79,7 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
             if (ev.value("accepted_at_run", false)) ++tasks_ok;
 
             const string outcome = ev.value("outcome", string("unknown"));
+            if (outcome == "inventory-mismatch") has_inventory_mismatch = true;
             if (outcome == "unapproved") {
                 const string approved = req.value("pin", string{});
                 if (approved.empty()) {
@@ -84,6 +94,16 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
 
             if (ev.contains("assessment") && ev.at("assessment").is_object()) {
                 const auto& a = ev.at("assessment");
+                std::map<string, string> rebound_detail;
+                for (const auto& rb : a.value("rebound", Json::array())) {
+                    if (!rb.is_object()) continue;
+                    const string rid = rb.value("id", string{});
+                    if (rid.empty()) continue;
+                    has_wrong_binding = true;
+                    const string exp_s = join_string_array(rb.value("expected", Json::array()));
+                    const string act_s = join_string_array(rb.value("actual", Json::array()));
+                    rebound_detail[rid] = cat_str("wrong-binding (expected [", exp_s, "], actual [", act_s, "])");
+                }
                 if (a.contains("cases") && a.at("cases").is_array()) {
                     for (const auto& c : a.at("cases")) {
                         ++cases_total;
@@ -91,6 +111,8 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
                         if (st == "passed") {
                             ++cases_passed;
                         } else if (st == "failed" || st == "missing" || st == "wrong-binding" || st == "skipped") {
+                            if (st == "failed") has_rw_failure = true;
+                            if (st == "wrong-binding") has_wrong_binding = true;
                             const string cid = c.value("id", string{});
                             const size_t sep = cid.find("::");
                             const string suite = sep == string::npos ? string{} : cid.substr(0, sep);
@@ -99,19 +121,23 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
                                 !c.at("requirements").empty()) {
                                 req_id = c.at("requirements").front().get<string>();
                             }
-                            string msg = (c.contains("message") && c.at("message").is_string())
-                                             ? c.at("message").get<string>()
-                                             : st;
+                            string msg = st;
+                            if (st == "wrong-binding" && rebound_detail.contains(cid)) {
+                                msg = rebound_detail.at(cid);
+                            } else if (c.contains("message") && c.at("message").is_string()) {
+                                msg = c.at("message").get<string>();
+                            }
                             failures.push_back({req_id, key, cid, suite, msg});
                         }
                     }
                 }
                 if (outcome == "inventory-mismatch") {
                     for (const auto& ex : a.value("extra", Json::array())) {
-                        failures.push_back({"", key, ex.get<string>(), "", "extra unapproved test case"});
+                        failures.push_back({"", key, ex.get<string>(), "", "extra case not in inventory"});
                     }
                 }
             } else if (!ev.value("accepted_at_run", false) && outcome != "unapproved") {
+                has_rw_failure = true;
                 const string reason = (ev.contains("reason") && ev.at("reason").is_string())
                                           ? ev.at("reason").get<string>()
                                           : outcome;
@@ -139,6 +165,7 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
 
     if (gate_summary != nullptr && gate_summary->is_object()) {
         if (gate_summary->value("gate", string("blocked")) != "passed") ok = false;
+        if (gate_summary->value("policy_stale", false)) report_policy_stale = true;
         for (const auto& d : gate_summary->value("diagnostics", Json::array())) {
             const string code = d.value("code", string{});
             const string what = d.value("what", string{});
@@ -372,6 +399,14 @@ inline string build_agent_brief(const string& prof_name, const Json& policy, con
         out << "@ACTION STOP_INITIAL_FREEZE | Initial contract not yet frozen. Ask human to review and lock policy.\n";
     } else if (has_cycle_err) {
         out << "@ACTION BREAK_CYCLE | Remove @CYCLE import in @RW, then run: tddmathcheck verify " << prof_name << '\n';
+    } else if (report_policy_stale) {
+        out << "@ACTION RUN_VERIFY | Policy updated since last run. Run: tddmathcheck verify " << prof_name << '\n';
+    } else if (has_wrong_binding) {
+        out << "@ACTION STOP_HUMAN_REVIEW | Requirement binding conflict in @RO test or inventory. Stop and report "
+               "@FAIL to human.\n";
+    } else if (has_inventory_mismatch && !has_rw_failure) {
+        out << "@ACTION STOP_HUMAN_REVIEW | Test inventory mismatch in @RO test or inventory. Stop and report "
+               "@FAIL to human.\n";
     } else if (!rca.root_causes.empty()) {
         out << "@ACTION EDIT_RW_AND_VERIFY | Fix @FAIL in @RW, then run: tddmathcheck verify " << prof_name << '\n';
     } else if (has_stale || !ok) {

@@ -80,6 +80,18 @@ test("cli blackbox", () => {
   expect(proc.exitCode).toBe(0);
 });
 EOF
+cat > "$bun_dir/test/tui.test.ts" <<'EOF'
+import { expect, test } from "bun:test";
+import { add } from "../src/core";
+
+test("renders Braille [chart] and [CORE] without wrong-binding", () => {
+  expect(add(1, 2)).toBe(3);
+});
+
+test("[REQ:CUSTOM-01] explicit requirement binding", () => {
+  expect(add(4, 5)).toBe(9);
+});
+EOF
 snapshot_hashes "$bun_dir" "$tmp/bun.before"
 "$bin" adopt "$bun_dir" >/dev/null
 assert_zero_intrusion "$bun_dir" "$tmp/bun.before" "$tmp/bun.after"
@@ -112,11 +124,14 @@ jq -e '.requirements | any(.id == "CORE" and (.title | contains("(1 case)")))' "
 ' >/dev/null
 
 "$bin" -C "$bun_dir" approve local --reason "freeze bun contract" >/dev/null
+"$bin" -C "$bun_dir" check --strict >/dev/null
 "$bin" -C "$bun_dir" verify local | grep -q '^@STATE PASS '
 "$bin" -C "$bun_dir" gate local | grep -q '^@STATE PASS '
 [[ -f "$bun_dir/.tddmc/prime.txt" ]]
 [[ -f "$bun_dir/.tddmc/run/brief.txt" ]]
-jq -e '.schema == 2 and (.suites | length) == 3' "$bun_dir/.tddmc/inventories/unit.json" >/dev/null
+jq -e '.schema == 2 and (.suites | length) == 4' "$bun_dir/.tddmc/inventories/unit.json" >/dev/null
+jq -e '.requirements | any(.id == "CUSTOM-01")' "$bun_dir/.tddmc/matrix.json" >/dev/null
+jq -e '.matrix.required | index("CUSTOM-01") != null' "$bun_dir/.tddmc/profiles/local.json" >/dev/null
 assert_zero_intrusion "$bun_dir" "$tmp/bun.before" "$tmp/bun.after2"
 
 # Check workspace_links were cleaned up before sealing evidence
@@ -164,13 +179,47 @@ printf '\n' >> "$bun_dir/package.json"
 "$bin" -C "$bun_dir" gate local --json 2>/dev/null | jq -e '.diagnostics | any(.code == "MC301")' >/dev/null || \
   ("$bin" -C "$bun_dir" gate local --json || true) | jq -e '.diagnostics | any(.code == "MC301")' >/dev/null
 
-# draft --sync preserves existing bindings & adds new suite
+# draft --sync preserves existing bindings & adds new suite and [REQ:ID] bindings
 cat > "$bun_dir/test/extra.test.ts" <<'EOF'
 import { expect, test } from "bun:test";
 test("extra", () => { expect(1 + 1).toBe(2); });
+test("[REQ:EXTRA-01] explicit extra", () => { expect(2 + 2).toBe(4); });
 EOF
 "$bin" -C "$bun_dir" draft unit --sync >/dev/null
-jq -e '.requirements | any(.id == "EXTRA")' "$bun_dir/.tddmc/matrix.json" >/dev/null
+jq -e '.requirements | any(.id == "EXTRA") and any(.id == "EXTRA-01")' "$bun_dir/.tddmc/matrix.json" >/dev/null
+
+# Binding conflict E2E: check tasks, draft, wrong-binding @ACTION routing, and post-fix RUN_VERIFY
+jq '
+  .suites["test/tui.test.ts"].req = ["CORE"] |
+  if .overrides then .overrides |= map(if .id == "test/tui.test.ts::[REQ:CUSTOM-01] explicit requirement binding" then .req = ["CORE"] else . end) else . end
+' "$bun_dir/.tddmc/inventories/unit.json" > "$tmp/inv_conflict.json"
+mv "$tmp/inv_conflict.json" "$bun_dir/.tddmc/inventories/unit.json"
+
+chk_conflict=$("$bin" -C "$bun_dir" check tasks 2>&1 || true)
+grep -q 'MC207' <<< "$chk_conflict"
+
+rc=0
+draft_conflict=$("$bin" -C "$bun_dir" draft unit 2>&1) || rc=$?
+[[ $rc == 1 ]]
+grep -q 'MC207' <<< "$draft_conflict"
+grep -q 'binding conflict' <<< "$draft_conflict"
+
+"$bin" -C "$bun_dir" approve local --reason "force conflict pin" >/dev/null
+wb_brief=$("$bin" -C "$bun_dir" verify local 2>&1 || true)
+grep -q 'wrong-binding (expected \[CORE\], actual \[CUSTOM-01\])' <<< "$wb_brief"
+grep -q '^@ACTION STOP_HUMAN_REVIEW ' <<< "$wb_brief"
+if grep -q 'EDIT_RW_AND_VERIFY' <<< "$wb_brief"; then exit 1; fi
+if grep -qiE 'approve|retire' <<< "$wb_brief"; then exit 1; fi
+
+jq '
+  .suites["test/tui.test.ts"].req = ["CUSTOM-01"] |
+  if .overrides then .overrides |= map(if .id == "test/tui.test.ts::[REQ:CUSTOM-01] explicit requirement binding" then .req = ["CUSTOM-01"] else . end) else . end
+' "$bun_dir/.tddmc/inventories/unit.json" > "$tmp/inv_fixed.json"
+mv "$tmp/inv_fixed.json" "$bun_dir/.tddmc/inventories/unit.json"
+"$bin" -C "$bun_dir" approve local --reason "restore CUSTOM-01 binding" >/dev/null
+stale_gate=$("$bin" -C "$bun_dir" gate local 2>&1 || true)
+grep -q '^@ACTION RUN_VERIFY ' <<< "$stale_gate"
+"$bin" -C "$bun_dir" verify local | grep -q '^@STATE PASS '
 
 # Cycle detection & strict_dag check
 cat > "$bun_dir/src/core.ts" <<'EOF'
@@ -203,10 +252,15 @@ def double_sum(a: int, b: int) -> int:
     return add(a, b) * 2
 EOF
 cat > "$py_dir/tests/test_math.py" <<'EOF'
+import pytest
 from pkg.math_ops import add
 
 def test_add():
     assert add(2, 3) == 5
+
+@pytest.mark.parametrize("label", ["param0", "UTF-8", "MATH"])
+def test_add_labels(label):
+    assert isinstance(label, str) and add(1, 1) == 2
 EOF
 cat > "$py_dir/tests/test_calc.py" <<'EOF'
 from pkg.calc import double_sum
